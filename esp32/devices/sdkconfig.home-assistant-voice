@@ -61,3 +61,7 @@ CONFIG_MUSE_HA_TTS=y
 CONFIG_MUSE_HA_TTS_URL="http://192.168.10.34:8123"
 CONFIG_MUSE_HA_TTS_ENGINE_ID="tts.edge_tts"
 CONFIG_MUSE_HA_TTS_TOKEN=""
+
+# No home-network tunnel: the VM gets no route into the owner's LAN through
+# this speaker. The control session, voice and setup work as before.
+CONFIG_HOMEHUB_TUNNEL=n
