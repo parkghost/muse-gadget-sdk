@@ -25,7 +25,8 @@
 // parkghost/esphome-epaper `epaper_spi` SSD1683 driver (Apache-2.0) that
 // drives this wiring: the OTP waveform (no host LUT), a full refresh with
 // 0x22 0xF7, and a fast one that loads the LUT for a forced temperature
-// (0x1A 0x5A) before 0x22 0xC7. Pins from the board's ESPHome config.
+// (0x1A 0x5A) before 0x22 0xC7. Pins from the board's ESPHome configs: two
+// wirings, v1 and v2 (CONFIG_HOMEHUB_S3_ZERO_SSD1683_WIRING_*).
 
 #include "epd_panel.h"
 
@@ -42,12 +43,21 @@
 static const char *TAG = "link.led";
 
 #define EPD_HOST        SPI2_HOST
+#if CONFIG_HOMEHUB_S3_ZERO_SSD1683_WIRING_V1
+#define EPD_PIN_SCLK    12
+#define EPD_PIN_MOSI    11
+#define EPD_PIN_CS      8
+#define EPD_PIN_DC      9
+#define EPD_PIN_RST     10
+#define EPD_PIN_BUSY    7
+#else
 #define EPD_PIN_SCLK    4
 #define EPD_PIN_MOSI    3
 #define EPD_PIN_CS      5
 #define EPD_PIN_DC      1
 #define EPD_PIN_RST     2
 #define EPD_PIN_BUSY    6
+#endif
 // Hand-wired module: keep the clock at what the ESPHome config runs.
 #define EPD_SPI_HZ      (4 * 1000 * 1000)
 #define EPD_W           400

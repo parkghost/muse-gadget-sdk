@@ -1129,6 +1129,7 @@ board's overlays, in order:
 | Waveshare S3 ePaper 1.54 | `esp32s3` | [`devices/sdkconfig.waveshare-s3-epaper-154`](sdkconfig.waveshare-s3-epaper-154) | `tools/board.sh waveshare-s3-epaper-154 build` |
 | Waveshare S3 e-Paper 1.54G | `esp32s3` | [`devices/sdkconfig.waveshare-s3-epaper-154g`](sdkconfig.waveshare-s3-epaper-154g) | `tools/board.sh waveshare-s3-epaper-154g build` |
 | Waveshare S3-Zero DEPG0420 | `esp32s3` | [`devices/sdkconfig.waveshare-s3-zero-depg0420`](sdkconfig.waveshare-s3-zero-depg0420) | `tools/board.sh waveshare-s3-zero-depg0420 build` |
+| Waveshare S3-Zero DEPG0420, v1 wiring | `esp32s3` | [`devices/sdkconfig.waveshare-s3-zero-depg0420`](sdkconfig.waveshare-s3-zero-depg0420) then [`devices/sdkconfig.waveshare-s3-zero-depg0420-v1`](sdkconfig.waveshare-s3-zero-depg0420-v1) | `tools/board.sh waveshare-s3-zero-depg0420-v1 build` |
 | Seeed reTerminal E1001 | `esp32s3` | [`devices/sdkconfig.reterminal-e1001`](sdkconfig.reterminal-e1001) | `tools/board.sh reterminal-e1001 build` |
 | Seeed reTerminal E1002 | `esp32s3` | [`devices/sdkconfig.reterminal-e1002`](sdkconfig.reterminal-e1002) | `tools/board.sh reterminal-e1002 build` |
 | Seeed reTerminal E1002, daily wake | `esp32s3` | [`devices/sdkconfig.reterminal-e1002`](sdkconfig.reterminal-e1002), then [`devices/sdkconfig.reterminal-e1002-daily`](sdkconfig.reterminal-e1002-daily) | `tools/board.sh reterminal-e1002-daily build` |

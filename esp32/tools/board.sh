@@ -64,13 +64,15 @@
 #              Waveshare ESP32-S3-Touch-LCD-3.5 with a 320x480 status screen
 #   waveshare-s3-zero-depg0420
 #              Waveshare ESP32-S3-Zero with a 400x300 three-colour e-paper
+#   waveshare-s3-zero-depg0420-v1
+#              The same on the v1 wiring (SCLK 12, MOSI 11, CS 8, DC 9, ...)
 #
 # The action defaults to build. Without PORT, flash and monitor use the only
 # matching serial port, if there is exactly one.
 set -euo pipefail
 umask 077   # build-<board>/sdkconfig and the build hold the SDK token: private
 
-usage() { sed -n '16,69p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '16,71p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 [ $# -ge 1 ] || usage 2
 case "$1" in -h|--help) usage ;; esac
@@ -160,6 +162,12 @@ case "$BOARD" in
     TARGET=esp32s3
     DEFAULTS="$DEFAULTS;devices/sdkconfig.$BOARD"
     # The S3's own USB-Serial-JTAG.
+    PORTS="/dev/cu.usbmodem* /dev/ttyACM*"
+    ;;
+  waveshare-s3-zero-depg0420-v1)
+    TARGET=esp32s3
+    # The v1 wiring, on top of the board's overlay.
+    DEFAULTS="$DEFAULTS;devices/sdkconfig.waveshare-s3-zero-depg0420;devices/sdkconfig.$BOARD"
     PORTS="/dev/cu.usbmodem* /dev/ttyACM*"
     ;;
   *) echo "error: unknown board '$BOARD'" >&2; usage 2 ;;

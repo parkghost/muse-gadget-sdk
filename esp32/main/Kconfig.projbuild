@@ -891,6 +891,19 @@ menu "ESP32 Device SDK"
             DevKitC-1 uses GPIO27. The build stops if the pin is one the chip
             uses for its SPI flash or PSRAM.
 
+    choice HOMEHUB_S3_ZERO_SSD1683_WIRING
+        prompt "ESP32-S3-Zero e-paper wiring"
+        depends on HOMEHUB_LED_BACKEND_S3_ZERO_SSD1683
+        default HOMEHUB_S3_ZERO_SSD1683_WIRING_V2
+        help
+            Which GPIOs the hand-wired DEPG0420 uses.
+
+        config HOMEHUB_S3_ZERO_SSD1683_WIRING_V1
+            bool "v1: SCLK 12, MOSI 11, CS 8, DC 9, RST 10, BUSY 7"
+        config HOMEHUB_S3_ZERO_SSD1683_WIRING_V2
+            bool "v2: SCLK 4, MOSI 3, CS 5, DC 1, RST 2, BUSY 6"
+    endchoice
+
     config HOMEHUB_EPD154G_FAST_REFRESH
         bool "Waveshare ESP32-S3-ePaper-1.54G fast refresh"
         depends on HOMEHUB_LED_BACKEND_WAVESHARE_EPD154G
