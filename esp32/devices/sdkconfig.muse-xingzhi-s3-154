@@ -1,0 +1,71 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# XingZhi Cube 1.54-inch TFT, full UI.
+#
+# Loaded after `sdkconfig.defaults` and `sdkconfig.muse`.
+#
+#   Chip     ESP32-S3 at 240 MHz, 16 MB flash, 8 MB octal PSRAM (80 MHz)
+#   USB      native USB-Serial/JTAG (303a:1001)
+#   Panel    ST7789V 240x240 on SPI3: CLK 9, MOSI 10, CS 14, DC 8, RST 18,
+#            backlight PWM 13 (active high), BGR, inverted colors, no touch
+#   Buttons  BOOT (GPIO 0, talk/confirm), Vol- (GPIO 39, menu/down),
+#            Vol+ (GPIO 40, up/back)
+#   Audio    MAX98357A speaker amp on I2S0 TX (BCLK 15, WS 16, DOUT 7) via
+#            dummy codec; INMP441 mic on I2S1 RX (BCLK 5, WS 4, DIN 6, left)
+#
+# Source: ~/workspaces/esphome/xingzhi-voice-assistant.yaml.
+
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_MUSE_DEVICE_MODEL_ID="muse-gadget-xingzhi-s3-154"
+CONFIG_MUSE_DEVICE_MODEL_NAME="XingZhi Cube 1.54-inch TFT"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_MUSE_BOARD_XINGZHI_S3_154=y
+
+CONFIG_HOMEHUB_BUTTON_GPIO=0
+
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
+CONFIG_SPIRAM_RODATA=y
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=n
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+
+# MAX98357A is a register-less I2S amp, driven via esp_codec_dev's dummy codec.
+CONFIG_CODEC_DUMMY_SUPPORT=y
+
+# Enable Unifont CJK fallback so Traditional/Simplified Chinese captions render
+# cleanly on the 240x240 display.
+CONFIG_MUSE_CJK_FONT=y
+
+# Standard push-to-talk / wake-word voice notes (avoids 404 on short press
+# while realtime voice is not enabled on the account VM).
+CONFIG_MUSE_REALTIME_VOICE=n
+
+CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=1
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
