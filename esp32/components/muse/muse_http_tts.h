@@ -23,17 +23,19 @@ extern "C" {
 #endif
 
 /*
- * Speaks Muse's replies through a local Home Assistant's TTS
- * (/api/tts_get_url, then the MP3 it links to), as the session's muse_tts.h
- * provider (CONFIG_MUSE_HA_TTS).
+ * Speaks Muse's replies through an HTTP text-to-speech service, as the
+ * session's muse_tts.h provider: Home Assistant (CONFIG_MUSE_HA_TTS) or Azure
+ * AI Speech (CONFIG_MUSE_AZURE_TTS). A task of its own fetches the MP3 and
+ * hands it to the session as it arrives.
  *
  * Call once at startup, before muse_chat_start(). False, leaving replies
- * text, if the URL, token or TTS entity isn't set or memory runs out.
+ * text, if memory runs out. While the service isn't configured (Azure's
+ * settings can be set later, muse_azure_tts.h), replies stay text.
  */
-bool muse_ha_tts_init(void);
+bool muse_http_tts_init(void);
 
-/* muse_ha_tts_init() succeeded: replies, and voice.speak, can be spoken. */
-bool muse_ha_tts_ready(void);
+/* Set up and configured: replies, and voice.speak, can be spoken now. */
+bool muse_http_tts_ready(void);
 
 #ifdef __cplusplus
 }

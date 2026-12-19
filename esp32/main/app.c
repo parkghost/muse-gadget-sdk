@@ -5121,7 +5121,7 @@ static cJSON *on_ws_command(
     if (strcmp(command, "voice.configure") == 0) {
         return voice_configure_command(params);
     }
-#if CONFIG_MUSE_HA_TTS
+#if CONFIG_MUSE_TTS
     if (strcmp(command, "voice.speak") == 0) {
         return voice_speak_command(params);
     }

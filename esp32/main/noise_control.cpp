@@ -2494,11 +2494,22 @@ static char *build_register_json(void) {
     cJSON_AddStringToObject(volume_param, "description",
                             "Speaker volume, 0 to 100; kept across restarts.");
     cJSON_AddItemToObject(volume_optional, "volume", volume_param);
+#if CONFIG_MUSE_AZURE_TTS
+    cJSON_AddItemToObject(volume_optional, "tts_voice",
+                          string_param("Azure neural voice that speaks replies, e.g. "
+                                       "zh-TW-HsiaoChenNeural (female) or zh-TW-YunJheNeural "
+                                       "(male); kept across restarts."));
+    add_command(commands, "voice.configure",
+                "Set the speaker volume or the voice that speaks replies. "
+                "Without either, reports the current ones.",
+                nullptr, volume_optional);
+#else
     add_command(commands, "voice.configure",
                 "Set the speaker volume. Without volume, "
                 "reports the current one.",
                 nullptr, volume_optional);
-#if CONFIG_MUSE_HA_TTS
+#endif
+#if CONFIG_MUSE_TTS
     {
         cJSON *speak_required = cJSON_CreateObject();
         cJSON_AddItemToObject(speak_required, "text",

@@ -131,10 +131,14 @@ int main(void) {
     def test_ha_tts_helpers(self):
         subprocess.run([str(self.binary)], check=True)
 
-    def test_cmake_includes_ha_tts_sources(self):
-        for flags in (
-            ('CONFIG_HOMEHUB_VOICE=ON', 'CONFIG_HOMEHUB_VOICE_BOARD_VOICE_PE=ON', 'CONFIG_MUSE_HA_TTS=ON'),
+    def test_cmake_builds_the_chosen_tts_backend(self):
+        # Each service links the shared provider and only its own backend: two
+        # backends would define muse_http_tts_backend_fetch twice.
+        for service, wanted, unwanted in (
+            ('CONFIG_MUSE_HA_TTS', 'muse_ha_tts.c', 'muse_azure_tts.c'),
+            ('CONFIG_MUSE_AZURE_TTS', 'muse_azure_tts.c', 'muse_ha_tts.c'),
         ):
+            flags = ('CONFIG_HOMEHUB_VOICE=ON', 'CONFIG_HOMEHUB_VOICE_BOARD_VOICE_PE=ON', f'{service}=ON')
             with tempfile.TemporaryDirectory() as d:
                 d = Path(d)
                 out = d / 'sources.txt'
@@ -163,5 +167,7 @@ endfunction()
                                      capture_output=True, text=True, timeout=10)
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
                 sources = out.read_text().splitlines()
-                self.assertIn('muse_ha_tts.c', sources)
-                self.assertIn('muse_ha_tts_util.c', sources)
+                self.assertIn('muse_http_tts.c', sources)
+                self.assertIn(wanted, sources)
+                self.assertNotIn(unwanted, sources)
+                self.assertIn('muse_ha_tts_util.c', sources)   # the reply text cleaner, for both

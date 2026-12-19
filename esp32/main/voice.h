@@ -36,9 +36,17 @@ void voice_init(void);
 // top sets it too.
 cJSON *voice_configure_command(cJSON *params);
 
-#if CONFIG_MUSE_HA_TTS
-// voice.speak: queues text to be spoken aloud through Home Assistant TTS.
+#if CONFIG_MUSE_TTS
+// voice.speak: queues text to be spoken aloud through the TTS service.
 cJSON *voice_speak_command(cJSON *params);
+#endif
+
+#if CONFIG_MUSE_AZURE_TTS
+// Azure AI Speech's settings on the USB console, kept in NVS: tts? (status,
+// never the key), tts.region=R, tts.key=K, tts.voice=V, tts.reset (the
+// build's) and tts.say=TEXT (speak it now). True when the line was one of
+// them (answered "@tts ...").
+bool voice_tts_word(const char *line);
 #endif
 
 // The bench volume's console word: vol=N (RAM only, never stored),
