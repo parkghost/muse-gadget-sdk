@@ -318,6 +318,7 @@ board's 12-LED ring, which the XVF3800 drives over I2C.
 | Seeed SenseCAP Indicator | Status on a 4" screen, images | `tools/board.sh sensecap-indicator build` |
 | Waveshare ESP32-S3-1.54inch-ePaper V2 | Status on a 1.54" e-paper, black and white | `tools/board.sh waveshare-s3-epaper-154 build` |
 | Waveshare ESP32-S3-ePaper-1.54G | Status on a 1.54" e-paper, four colours, push-to-talk | `tools/board.sh waveshare-s3-epaper-154g build` |
+| Waveshare ESP32-S3-Zero + DEPG0420 | Status on a 4.2" e-paper, black, white and red | `tools/board.sh waveshare-s3-zero-depg0420 build` |
 | Seeed reTerminal E1001 | Status on a 7.5" e-paper, black and white images | `tools/board.sh reterminal-e1001 build` |
 | Seeed reTerminal E1002 | Status on a 7.3" e-paper, six-colour images | `tools/board.sh reterminal-e1002 build` |
 | Seeed reTerminal E1002, daily wake | The same, on battery: deep sleep outside a morning window (`docs/power/reterminal-e1002-daily-wake.md`) | `tools/board.sh reterminal-e1002-daily build` |

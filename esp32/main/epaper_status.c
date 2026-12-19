@@ -146,14 +146,15 @@ static const uint8_t s_ink_targets[][3] = {
 // Black and white come first and win ties; gray input is limited to them.
 // A direct RGB distance over all six inks would turn mid grays green,
 // so color dithering handles neutral pixels separately.
-static int nearest_ink(int r, int g, int b, int ink_count) {
-    int best = 0, best_d = 0;
-    for (int i = 0; i < ink_count; i++) {
+static int nearest_ink(int r, int g, int b, unsigned ink_mask) {
+    int best = 0, best_d = -1;
+    for (int i = 0; i < (int)(sizeof(s_inks) / sizeof(s_inks[0])); i++) {
+        if (!(ink_mask >> i & 1)) continue;
         int dr = r - s_ink_targets[i][0];
         int dg = g - s_ink_targets[i][1];
         int db = b - s_ink_targets[i][2];
         int d = dr * dr + dg * dg + db * db;
-        if (i == 0 || d < best_d) {
+        if (best_d < 0 || d < best_d) {
             best = i;
             best_d = d;
         }
@@ -176,9 +177,11 @@ static int exact_ink(uint16_t px) {
 // Dither w x h native RGB565 pixels to the inks with Floyd-Steinberg, packed
 // 2 or 4 to a byte, leftmost pixel in the top bits (the controller's order).
 // `w` is a multiple of pixels per byte. `err` holds 6 * (w + 2) values.
-static void dither_color(const uint16_t *rgb, uint8_t *codes, int w, int h, int16_t *err, int bits_per_pixel) {
+// `ink_mask` is the panel's (epd_panel_t), 0 for its default.
+static void dither_color(const uint16_t *rgb, uint8_t *codes, int w, int h, int16_t *err, int bits_per_pixel,
+                         unsigned ink_mask) {
     int pixels_per_byte = 8 / bits_per_pixel;
-    int ink_count = bits_per_pixel == 2 ? 4 : (int)(sizeof(s_inks) / sizeof(s_inks[0]));
+    if (!ink_mask) ink_mask = bits_per_pixel == 2 ? 0x0F : (1u << (sizeof(s_inks) / sizeof(s_inks[0]))) - 1;
     int16_t *cur = err, *next = err + 3 * (w + 2);
     memset(err, 0, 6 * (size_t)(w + 2) * sizeof(*err));
     for (int y = 0; y < h; y++) {
@@ -191,7 +194,7 @@ static void dither_color(const uint16_t *rgb, uint8_t *codes, int w, int h, int1
         for (int xi = 0; xi < w; xi++) {
             int x = rtl ? w - 1 - xi : xi;
             int ink = exact_ink(row[x]);
-            if (ink < 0 || ink >= ink_count) {
+            if (ink < 0 || !(ink_mask >> ink & 1)) {
                 int r = (row[x] >> 11) & 0x1F, g = (row[x] >> 5) & 0x3F, b = row[x] & 0x1F;
                 // cur and next are offset by one pixel so that x - 1 stays in range.
                 int c[3] = {r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2};
@@ -209,7 +212,7 @@ static void dither_color(const uint16_t *rgb, uint8_t *codes, int w, int h, int1
                     if (c[k] > 510) c[k] = 510;
                 }
                 ink = neutral ? ((77 * c[0] + 150 * c[1] + 29 * c[2]) >> 8) >= 128
-                              : nearest_ink(c[0], c[1], c[2], ink_count);
+                              : nearest_ink(c[0], c[1], c[2], ink_mask);
                 for (int k = 0; k < 3; k++) {
                     int target = neutral ? (ink ? 255 : 0) : s_ink_targets[ink][k];
                     int e = c[k] - target;
@@ -322,7 +325,8 @@ static TaskHandle_t s_task;
 
 static void epd_dither(void) {
     if (EPD_COLOR) {
-        dither_color((const uint16_t *)s_canvas, s_frame, EPD_W, EPD_H, s_err, s_panel->bits_per_pixel);
+        dither_color((const uint16_t *)s_canvas, s_frame, EPD_W, EPD_H, s_err, s_panel->bits_per_pixel,
+                     s_panel->ink_mask);
     } else {
         dither_frame(s_canvas, s_frame, EPD_W, EPD_H, s_err);
     }

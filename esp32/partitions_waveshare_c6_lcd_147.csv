@@ -13,7 +13,8 @@
 # limitations under the License.
 
 # Name,   Type, SubType, Offset,  Size
-# Waveshare ESP32-C6-LCD-1.47: 4 MB flash, no OTA. One app slot takes the rest.
+# 4 MB flash, no OTA: one app slot takes the rest. Waveshare ESP32-C6-LCD-1.47
+# and Waveshare ESP32-S3-Zero with a DEPG0420 e-paper.
 nvs,      data, nvs,     0x11000, 0x5000
 phy_init, data, phy,     0x16000, 0x1000
 app,      app,  factory, 0x20000, 0x3E0000

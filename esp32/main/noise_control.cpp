@@ -2280,6 +2280,12 @@ static char *build_register_json(void) {
 #else
         bool inks4 = false;
 #endif
+        // And this one has three: black, white and red.
+#if CONFIG_HOMEHUB_LED_BACKEND_S3_ZERO_SSD1683
+        bool inks3 = bits == 2;
+#else
+        bool inks3 = false;
+#endif
         snprintf(desc, sizeof(desc),
                  "Download an image and draw it on the %dx%d %s. Takes a "
                  "baseline "
@@ -2298,6 +2304,7 @@ static char *build_register_json(void) {
                  disp_w, disp_h,
                  mono ? "black and white e-paper screen, 1 bit per pixel"
                  : inks4 ? "four-colour e-paper screen, 2 bits per pixel"
+                 : inks3 ? "three-colour (black, white and red) e-paper screen, 2 bits per pixel"
                  : bits == 4 ? "six-colour e-paper screen (E Ink Spectra 6), "
                                "4 bits per pixel"
                              : bits == 2 ? "four-level grayscale e-paper screen, 2 bits per pixel"
@@ -2323,6 +2330,17 @@ static char *build_register_json(void) {
                                "is in, taking 9 to 20 s and flashing, so send "
                                "one whole screen rather than several parts. "
                                "The image stays on screen without power."
+                 : inks3 ? " The screen has only three inks: black #000000, "
+                               "white #ffffff and red #ff0000, shown exactly. "
+                               "There is no yellow, green or blue ink. The "
+                               "device dithers every other colour and gray to "
+                               "dots of these, so photos look grainy and "
+                               "muted, and text, charts and flat artwork are "
+                               "sharpest drawn in those three colours only. It "
+                               "refreshes once the whole image is in, taking "
+                               "about 13 s and flashing, so send one whole "
+                               "screen rather than several parts. The image "
+                               "stays on screen without power."
                  : bits == 4 ? " The screen has only six inks: black #000000, "
                                "white #ffffff, yellow #ffff00, red #ff0000, "
                                "blue #0000ff and green #00ff00, shown exactly. "
