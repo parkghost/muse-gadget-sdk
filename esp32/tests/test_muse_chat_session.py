@@ -41,7 +41,7 @@ class ChatSession(unittest.TestCase):
         constants = source[source.index('#define MIC_RATE'):source.index('/* ---- Voice task')]
         types = source[source.index('enum phase_t'):source.index('/* 10 KB')]
         handlers = source[source.index('static int find_msg('):source.index('static void on_chat_ack(')]
-        reset = source[source.index('static bool turn_start('):source.index('static void turn_begin(')]
+        reset = source[source.index('static void turn_reset('):source.index('static void turn_begin(')]
         begin_turn = source[source.index('static void turn_begin('):source.index('/* Moves mic audio to the dictation')]
         done = source[source.index('static void turn_done('):source.index('/* Ends any turn')]
         check = source[source.index('static void check_turn('):source.index('/* ---- Inbound dispatch')]
@@ -148,7 +148,8 @@ static void turn_fail(const char *text) {
     strlcpy(fail_text, text, sizeof(fail_text));
     turn_finish();
 }
-static bool ensure_connected() { return true; }
+static int connects;   /* turns that went to Muse's connection */
+static bool ensure_connected() { connects++; return true; }
 bool muse_chat_configured() { return true; }
 static void resampler_init(resampler_t *, int, int) {}
 static void on_dictation_end(bool) {}
@@ -406,6 +407,60 @@ static void provider_must_be_whole() {
     voice_reply({"Short reply"});
     start_tts();
     assert(tts_starts == 0 && s_turn.silent);
+    s_turn.texts = nullptr;
+}
+static void spoken_without_muse() {
+    /* muse_chat_speak's turn: the provider gets the text, Muse is never asked. */
+    static const uint8_t mp3[300] = {0xff, 0xfb};
+    muse_tts_set_provider(&fake_tts);
+    tts_reset(mp3, sizeof(mp3), MUSE_TTS_RUNNING, true);
+    s_turn.texts = s_texts;
+    connects = done_events = fail_events = 0;
+    speak_begin(7, "Timer done");
+    assert(connects == 0 && s_turn.phase == P_WAIT_REPLY && s_turn.local);
+    start_tts();
+    assert(tts_starts == 1 && !strcmp(tts_text, "Timer done") && s_turn.spoken);
+    /* Still speaking: the turn waits, even past when a Muse reply would settle. */
+    speak_check();
+    assert(s_turn.phase == P_WAIT_REPLY && !done_events && !fail_events);
+    /* Its speech has played: done, complete. */
+    s_turn.msgs[0].tts = TTS_FINISHED;
+    speak_check();
+    assert(done_events == 1 && !done_text[0] && s_turn.phase == P_IDLE);
+
+    /* Declined: a silent caption is no announcement, so the turn fails. */
+    tts_reset(nullptr, 0, MUSE_TTS_IDLE, false);
+    speak_begin(8, "Timer done");
+    start_tts();
+    speak_check();
+    assert(fail_events == 1 && s_turn.phase == P_IDLE);
+    /* Failed before any audio: the same. */
+    tts_reset(nullptr, 0, MUSE_TTS_RUNNING, true);
+    speak_begin(9, "Timer done");
+    start_tts();
+    tts_st = MUSE_TTS_FAILED;
+    tts_pump();
+    speak_check();
+    assert(fail_events == 2 && s_turn.phase == P_IDLE);
+    /* A provider that never finishes: the turn cap ends it. */
+    tts_reset(nullptr, 0, MUSE_TTS_RUNNING, true);
+    speak_begin(10, "Timer done");
+    start_tts();
+    clock_us = s_turn.start_us + TURN_CAP_US + 1;
+    speak_check();
+    assert(fail_events == 3 && s_turn.phase == P_IDLE);
+    /* Nothing to say: fails at once, the provider never asked. */
+    tts_reset(nullptr, 0, MUSE_TTS_RUNNING, true);
+    speak_begin(11, "");
+    assert(fail_events == 4 && s_turn.phase == P_IDLE && !tts_starts);
+    /* A Muse turn, even one whose reply has played, is check_turn's to end. */
+    voice_reply({"Hello"});
+    s_turn.phase = P_WAIT_REPLY;
+    s_turn.msgs[0].tts = TTS_FINISHED;
+    int done_before = done_events, fail_before = fail_events;
+    speak_check();
+    assert(s_turn.phase == P_WAIT_REPLY && done_events == done_before && fail_events == fail_before);
+    muse_tts_set_provider(nullptr);
     s_turn.texts = nullptr;
 }
 static void capped_voice(bool partial) {
@@ -2335,6 +2390,7 @@ int main(int argc, char **argv) {
     case 202: provider_must_be_whole(); break;
     case 203: retracted_reply_stops_the_provider(); break;
     case 204: typed_turn_is_never_spoken(); break;
+    case 205: spoken_without_muse(); break;
     case 6: capped_voice(false); break;
     case 7: capped_voice(true); break;
     case 8: completed_voice(); break;
@@ -2642,6 +2698,9 @@ int main(int argc, char **argv) {
 
     def test_a_typed_turns_reply_is_never_spoken(self):
         self.run_case(204)
+
+    def test_speak_plays_through_the_provider_without_muse_and_fails_when_it_cant(self):
+        self.run_case(205)
 
     def test_busy_voice_without_messages_fails_at_cap(self):
         self.run_case(6)

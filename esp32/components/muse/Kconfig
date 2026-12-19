@@ -1050,6 +1050,45 @@ if MUSE_REALTIME_VOICE
 
 endif
 
+    config MUSE_HA_TTS
+        bool "Speak push-to-talk replies via Home Assistant TTS"
+        depends on HOMEHUB_VOICE && SPIRAM
+        default n
+        help
+            Speak push-to-talk replies, and the voice.speak command's text,
+            with a local Home Assistant's TTS (/api/tts_get_url), playing the
+            MP3 it returns. It is the session's muse_tts.h provider.
+
+if MUSE_HA_TTS
+
+    config MUSE_HA_TTS_URL
+        string "Home Assistant base URL"
+        default "http://192.168.10.34:8123"
+        help
+            Base URL of the Home Assistant instance, e.g. http://192.168.10.34:8123.
+
+    config MUSE_HA_TTS_TOKEN
+        string "Home Assistant Long-Lived Access Token"
+        default ""
+        help
+            Long-lived access token created in Home Assistant user profile.
+            Keep private; if empty, HA TTS stays inactive at runtime.
+
+    config MUSE_HA_TTS_ENGINE_ID
+        string "Home Assistant TTS entity ID"
+        default "tts.edge_tts"
+        help
+            Entity ID of the Home Assistant TTS engine, e.g. tts.edge_tts or tts.piper.
+
+    config MUSE_HA_TTS_LANGUAGE
+        string "Optional TTS language override"
+        default ""
+        help
+            Optional language/voice code passed to /api/tts_get_url. Leave
+            empty to use the TTS integration's default voice/language.
+
+endif
+
     # Always defined, so idf_component.yml can key esp-sr on it in every build
     # (a bool whose dependencies are unmet isn't written to sdkconfig).
     config MUSE_VOICE_AEC_SR
