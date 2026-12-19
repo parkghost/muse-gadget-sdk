@@ -33,6 +33,9 @@ from host_sanitizers import sanitizer_flags  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "main"
 OPTION = "CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE"
+# What compiles the console confirm in: the test rig's option or a product's
+# CONFIG_HOMEHUB_PAIR_CONFIRM_USB (">pair.confirm" only).
+GATE = "CONFIG_HOMEHUB_PAIR_CONFIRM_SERIAL"
 
 
 def body(source: str, signature: str) -> str:
@@ -71,7 +74,7 @@ class OnlyInDevBuilds(unittest.TestCase):
         self.assertLess(start.index("ESP_LOGW(TAG, \"test-rig build"), start.index("#if CONFIG_GADGET_SDK_TOKEN_CONSOLE"),
                         "the boot warning comes whichever reader takes the lines")
         app = (MAIN / "app.c").read_text()
-        self.assertRegex(app, rf"#if {OPTION}\n    pair_confirm_console_start\(\);\n#endif")
+        self.assertRegex(app, rf"#if {GATE}\n    pair_confirm_console_start\(\);\n#endif")
 
     def test_the_readers_have_the_buttons_stack(self) -> None:
         source = (MAIN / "pair_confirm_console.c").read_text()
@@ -80,7 +83,7 @@ class OnlyInDevBuilds(unittest.TestCase):
 
     def test_a_build_without_it_compiles_none_of_it(self) -> None:
         cmake = (MAIN / "CMakeLists.txt").read_text()
-        self.assertRegex(cmake, rf'if\({OPTION}\)\s*\n\s*list\(APPEND GADGET_SRCS "pair_confirm_console.c"\)')
+        self.assertRegex(cmake, rf'if\({GATE}\)\s*\n\s*list\(APPEND GADGET_SRCS "pair_confirm_console.c"\)')
         self.assertEqual(cmake.count("pair_confirm_console.c"), 1)
         for name in ("app.c", "sdk_token_console.c"):
             stack: list[str] = []
@@ -94,8 +97,32 @@ class OnlyInDevBuilds(unittest.TestCase):
                     stack.pop()
                 code = line.split("//")[0]
                 if re.search(r"pair_confirm_console|app_console_pair_confirm", code):
-                    self.assertTrue(any(OPTION in c and not c.startswith("#else") for c in stack),
-                                    f"{name}:{n} outside #if {OPTION}: {stripped}")
+                    self.assertTrue(any(GATE in c and not c.startswith("#else") for c in stack),
+                                    f"{name}:{n} outside #if {GATE}: {stripped}")
+
+    def test_the_gate_is_one_of_the_two_options(self) -> None:
+        kconfig = (MAIN / "Kconfig.projbuild").read_text()
+        block = kconfig[kconfig.index("config HOMEHUB_PAIR_CONFIRM_SERIAL"):]
+        block = block[:block.index("\n\n")]
+        self.assertRegex(block, r"default y if HOMEHUB_PAIR_CONFIRM_CONSOLE \|\| HOMEHUB_PAIR_CONFIRM_USB\b")
+        self.assertNotRegex(block, r"\bprompt\b|bool \"", "nobody turns the gate on by itself")
+
+
+class TheProductOption(unittest.TestCase):
+    """CONFIG_HOMEHUB_PAIR_CONFIRM_USB: for a product whose button is out of reach."""
+
+    def test_it_is_off_unless_a_profile_asks(self) -> None:
+        kconfig = (MAIN / "Kconfig.projbuild").read_text()
+        block = kconfig[kconfig.index("config HOMEHUB_PAIR_CONFIRM_USB"):]
+        block = block[:block.index("\n    config ")]
+        self.assertIn("default n", block)
+        self.assertRegex(block, r"!MUSE_ENABLED\b")
+
+    def test_a_build_with_it_warns_at_configure_time(self) -> None:
+        validate = (ROOT / "cmake/validate_config.cmake").read_text()
+        block = validate[validate.index("if(CONFIG_HOMEHUB_PAIR_CONFIRM_USB)"):]
+        block = block[:block.index("\nendif()") + 8]
+        self.assertIn("message(WARNING", block)
 
 
 class TheButtonsPress(unittest.TestCase):
@@ -134,7 +161,7 @@ class TheWords(unittest.TestCase):
 #define ESP_LOGI(tag, fmt, ...) fprintf(stderr, "log: " fmt "\n", ##__VA_ARGS__)
 #define ESP_LOGW ESP_LOGI
 #define pdMS_TO_TICKS(ms) (ms)
-static void vTaskDelay(int ms) { (void)ms; }
+static inline void vTaskDelay(int ms) { (void)ms; }
 static int presses;
 static const char *app_console_pair_confirm(void) {
     int p = presses++;
@@ -162,9 +189,9 @@ int main(int argc, char **argv) {
 }
 '''
 
-    def build(self, folder: str) -> Path:
+    def build(self, folder: str, test_rig: bool = True) -> Path:
         source = (MAIN / "pair_confirm_console.c").read_text()
-        harness = (self.HARNESS.replace("@COMMAND@", body(source, "bool pair_confirm_console_command(const char *line) {"))
+        harness = ("#define CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE 1\n" if test_rig else "") + (self.HARNESS.replace("@COMMAND@", body(source, "bool pair_confirm_console_command(const char *line) {"))
                    .replace("@PENDING@", body(source, "void pair_confirm_console_pending(void) {"))
                    .replace("@FEED@", body(source, "static void feed(line_reader_t *r, char c) {")))
         src, exe = Path(folder) / "t.c", Path(folder) / "t"
@@ -190,6 +217,15 @@ int main(int argc, char **argv) {
             r = subprocess.run([str(self.build(folder)), "crash"], text=True, capture_output=True)
         self.assertEqual(r.returncode, -signal.SIGABRT, r.stdout + r.stderr)
         self.assertEqual(r.stdout.strip(), "@crash")
+
+    def test_a_product_build_does_not_crash_on_request(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pair-confirm-") as folder:
+            exe = self.build(folder, test_rig=False)
+            crash = subprocess.run([str(exe), "crash"], text=True, capture_output=True)
+            confirm = subprocess.run([str(exe)], text=True, capture_output=True)
+        self.assertEqual(crash.returncode, 0, crash.stdout + crash.stderr)
+        self.assertNotIn("@crash", crash.stdout)
+        self.assertIn("@pair.confirm confirmed", confirm.stdout, "the press still works")
 
 
 if __name__ == "__main__":

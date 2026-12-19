@@ -644,7 +644,8 @@ menu "ESP32 Device SDK"
         help
             For a product whose setup button can't be reached once it's
             assembled. The console line >pair.confirm, sent over the
-            device's own wired console (the web flasher does it), stands in
+            device's own wired console (a page using Web Serial can send
+            it; the SDK's web flasher does not), stands in
             for the setup button's short press, as HOMEHUB_PAIR_CONFIRM_CONSOLE
             does on test rigs: it confirms only a prompt already showing, and
             answers "@pair.confirm confirmed", "consumed" or "none"; the board
