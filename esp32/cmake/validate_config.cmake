@@ -171,6 +171,11 @@ if(CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE)
                     "Test rigs only; never flash this image to a person's device.")
 endif()
 
+if(CONFIG_HOMEHUB_PAIR_CONFIRM_USB)
+    message(WARNING "HOMEHUB_PAIR_CONFIRM_USB is on: >pair.confirm on the wired console confirms a setup "
+                    "without the button, so a computer left wired to the device can confirm one nobody asked for.")
+endif()
+
 # A VM attestation verifier only means something with device-key auth.
 # (The product sets DEVICE_KEY_ATTESTATION_COMPONENT before project.cmake.)
 if(DEVICE_KEY_ATTESTATION_COMPONENT AND NOT CONFIG_HOMEHUB_DEVICE_KEY_AUTH)
