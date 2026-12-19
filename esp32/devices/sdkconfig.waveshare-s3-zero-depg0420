@@ -1,0 +1,45 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Waveshare ESP32-S3-Zero wired to a DKE DEPG0420: ESP32-S3FH4R2, 4 MB
+# embedded flash, 2 MB embedded quad PSRAM, a 4.2 inch 400x300
+# black/white/red e-paper (SSD1683 controller) on SPI, native USB
+# (USB-Serial/JTAG). Load last, after sdkconfig.defaults.
+#
+# Sources: esptool flash_id on the board for the chip, PSRAM and flash; the
+# Waveshare wiki (waveshare.com/wiki/ESP32-S3-Zero) for BOOT; the panel
+# wiring (SCLK 4, MOSI 3, CS 5, DC 1, RST 2, BUSY 6) from the board's own
+# ESPHome config. The pins are in main/epd_ssd1683.c.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_MUSE_DEVICE_MODEL_ID="muse-gadget-waveshare-s3-zero-depg0420"
+CONFIG_MUSE_DEVICE_MODEL_NAME="Waveshare ESP32-S3-Zero + DEPG0420 4.2inch e-Paper"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# The e-paper shows a status screen.
+CONFIG_HOMEHUB_LED_BACKEND_S3_ZERO_SSD1683=y
+CONFIG_HOMEHUB_BLE_NAME_SUFFIX="-Disp"
+# BOOT button on GPIO0; the only user button.
+CONFIG_HOMEHUB_BUTTON_GPIO=0
+
+# 4 MB embedded flash: one app slot, no OTA.
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_waveshare_c6_lcd_147.csv"
+
+# 2 MB embedded quad PSRAM (sdkconfig.defaults assumes quad).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y

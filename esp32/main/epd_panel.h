@@ -28,6 +28,11 @@ typedef struct {
     int width;
     int height;
     int bits_per_pixel;
+    // Colour panels: the inks the panel has, bit i for the status screen's ink
+    // i (0 black, 1 white, 2 yellow, 3 red, 4 blue, 5 green), coded in the
+    // frame as that ink's code. 0 takes the first four inks at 2 bits per
+    // pixel and all six at 4.
+    uint8_t ink_mask;
 
     int title_y;
     int title_max_scale;
