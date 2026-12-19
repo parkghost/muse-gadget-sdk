@@ -18,7 +18,7 @@
 #include "muse_local_press.h"
 #include "muse_restart.h"
 #include "sdk_token_console.h"
-#if CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE
+#if CONFIG_HOMEHUB_PAIR_CONFIRM_SERIAL
 #include "pair_confirm_console.h"
 #endif
 
@@ -126,8 +126,8 @@ done:
 }
 
 bool sdk_token_console_command(const char *line) {
-#if CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE
-    if (pair_confirm_console_command(line)) return true;   // test rigs (dev builds only)
+#if CONFIG_HOMEHUB_PAIR_CONFIRM_SERIAL
+    if (pair_confirm_console_command(line)) return true;   // test rigs, or a product without a reachable button
 #endif
     if (proxy_command(line)) return true;
     if (!strcmp(line, "version")) {

@@ -3510,6 +3510,14 @@ its constants.
     as the button, like the console's other setup commands. Light and
     status-screen boards confirm with their button alone, unless a rig's dev
     build turns on `CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE` (above).
+  - A status-screen product whose button is inside its case can turn on
+    `CONFIG_HOMEHUB_PAIR_CONFIRM_USB` instead (the S3-Zero DEPG0420 overlay
+    does): the same `@pair.pending` and `>pair.confirm` over the wired
+    console, with no `>crash` and no dev build, so a web page can press it
+    over Web Serial. Its status screen asks for the web page, not the
+    button, and the button still works. This bends "a shipping build is
+    confirmed with the button alone": a computer left wired to the gadget can
+    confirm a setup nobody there asked for, so it's off by default.
 - **With live voice calls too** (`CONFIG_MUSE_REALTIME_VOICE`, above): each
   press is routed first (`mg_voice_route()`, by the routing policy). To the
   phone over BLE, or into its queue, it's a musegadgets utterance, and no

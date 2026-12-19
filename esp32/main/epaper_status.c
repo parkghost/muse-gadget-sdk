@@ -342,7 +342,12 @@ static const char *status_label(led_state_t state) {
         case LED_STATE_BLE_ADVERTISING:          return "Ready to pair over Bluetooth";
         case LED_STATE_BLE_CONNECTED:            return "Pairing";
         case LED_STATE_PAIRING_CONFIRM_REQUIRED:
+#if CONFIG_HOMEHUB_PAIR_CONFIRM_USB
+            // The button is out of reach: the web flasher sends the press over USB.
+            return "Confirm on the web page";
+#else
             return "Press " CONFIG_HOMEHUB_BUTTON_LABEL " to confirm";
+#endif
         case LED_STATE_WIFI_CONNECTING:
         case LED_STATE_WIFI_CONNECTED:
         case LED_STATE_AUTH_OK:

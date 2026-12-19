@@ -18,12 +18,13 @@
 
 #include <stdbool.h>
 
-// Automated setup tests on boards without the Muse UI, dev builds only (CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE): the
-// wired console takes the setup button's press, as boards with the Muse UI do (tools/mg_confirm.py).
+// Boards without the Muse UI whose wired console takes the setup button's press: automated setup tests, dev builds
+// only (CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE), as boards with the Muse UI do (tools/mg_confirm.py); or a product
+// whose button can't be reached (CONFIG_HOMEHUB_PAIR_CONFIRM_USB, ">pair.confirm" only).
 //
 // ">pair.confirm" does what the button's short press does while a Link setup waits for it, and answers
 // "@pair.confirm confirmed", "@pair.confirm consumed" when a setup waits but its prompt isn't on show yet, or
-// "@pair.confirm none" when nothing waits. ">crash" is a deliberate panic.
+// "@pair.confirm none" when nothing waits. ">crash" is a deliberate panic (test rigs only).
 
 // Handles one console line, without its leading '>'. False if it isn't one of these words. The SDK-token console's
 // reader calls it (sdk_token_console.c); without that console, pair_confirm_console_start() reads the lines itself.
@@ -32,6 +33,6 @@ bool pair_confirm_console_command(const char *line);
 // Prints "@pair.pending": a confirmation has started waiting.
 void pair_confirm_console_pending(void);
 
-// Says the build is a test rig's, and, without the SDK-token console (CONFIG_GADGET_SDK_TOKEN_CONSOLE off), reads
+// Logs how setups are confirmed, and, without the SDK-token console (CONFIG_GADGET_SDK_TOKEN_CONSOLE off), reads
 // '>' lines on the console UART and the chip's own USB Serial/JTAG port itself.
 void pair_confirm_console_start(void);

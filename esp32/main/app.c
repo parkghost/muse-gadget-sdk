@@ -51,7 +51,7 @@
 #if CONFIG_GADGET_SDK_TOKEN_CONSOLE
 #include "sdk_token_console.h"
 #endif
-#if CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE
+#if CONFIG_HOMEHUB_PAIR_CONFIRM_SERIAL
 #include "pair_confirm_console.h"
 #endif
 #if CONFIG_MUSE_WASM_APPS
@@ -5519,7 +5519,7 @@ static void on_pairing_client_finished(uint32_t session_generation) {
     ui_set_status("confirm_required");
     led_status_set_state(LED_STATE_PAIRING_CONFIRM_REQUIRED);
     setup_window_lock_give();
-#if CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE
+#if CONFIG_HOMEHUB_PAIR_CONFIRM_SERIAL
     pair_confirm_console_pending();   // a test rig answers ">pair.confirm"
 #endif
     if (config_setup_complete()) {
@@ -5763,7 +5763,7 @@ static void on_button_short_press(void) {
     ESP_LOGI(TAG, "button short-press ignored; setup already complete");
 }
 
-#if CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE
+#if CONFIG_HOMEHUB_PAIR_CONFIRM_SERIAL
 // The button's pairing branch above, for a test rig's console: the press is taken under the prompt's current showing,
 // so it confirms only a prompt already armed and on show, as a press that began after it would.
 const char *app_console_pair_confirm(void) {
@@ -7247,7 +7247,7 @@ void app_run(void) {
     // Muse boards' own console takes the command (muse_glue_start).
     sdk_token_console_start();
 #endif
-#if CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE
+#if CONFIG_HOMEHUB_PAIR_CONFIRM_SERIAL
     pair_confirm_console_start();
 #endif
 

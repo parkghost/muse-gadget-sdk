@@ -49,6 +49,7 @@ bool pair_confirm_console_command(const char *line) {
         fflush(stdout);
         return true;
     }
+#if CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE
     if (!strcmp(line, "crash")) {
         // As the Muse console's crash word: a deliberate panic, so a rig runs the crash-report path (error_report.c)
         // with nobody at the board.
@@ -58,6 +59,7 @@ bool pair_confirm_console_command(const char *line) {
         vTaskDelay(pdMS_TO_TICKS(100));
         abort();
     }
+#endif
     return false;
 }
 
@@ -120,7 +122,11 @@ static void usj_task(void *arg) {
 #endif
 
 void pair_confirm_console_start(void) {
+#if CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE
     ESP_LOGW(TAG, "test-rig build: >pair.confirm on the console confirms a waiting setup");
+#else
+    ESP_LOGI(TAG, ">pair.confirm on the wired console confirms a waiting setup (no reachable button)");
+#endif
 #if CONFIG_GADGET_SDK_TOKEN_CONSOLE
     // The SDK-token console's reader takes the lines (sdk_token_console_command()).
 #else
