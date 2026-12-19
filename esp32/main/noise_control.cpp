@@ -2507,6 +2507,18 @@ static char *build_register_json(void) {
                 "Set the speaker volume. Without volume, "
                 "reports the current one.",
                 nullptr, volume_optional);
+#if CONFIG_MUSE_HA_TTS
+    {
+        cJSON *speak_required = cJSON_CreateObject();
+        cJSON_AddItemToObject(speak_required, "text",
+                              string_param("Text to speak aloud on the gadget speaker."));
+        add_command(commands, "voice.speak",
+                    "Speak text aloud on the gadget speaker for timers, reminders, "
+                    "alerts, or proactive announcements. Queues speech immediately "
+                    "and plays it at the current speaker volume.",
+                    speak_required, nullptr);
+    }
+#endif
 #endif
 
 #if CONFIG_HOMEHUB_SENSECAP_SENSORS

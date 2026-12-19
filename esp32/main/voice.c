@@ -37,6 +37,9 @@
 #include "voice_board.h"
 #include "voice_muse_chat.h"
 #include "voice_player.h"
+#if CONFIG_MUSE_HA_TTS
+#include "muse_ha_tts.h"
+#endif
 // "Hey Muse" on this (Link) voice path, through wake_word.c; the full UI
 // has its own glue (components/muse/muse_wakeword_glue.c).
 #define VOICE_WAKE_WORD (CONFIG_MUSE_WAKEWORD_ENABLE && !CONFIG_MUSE_ENABLED)
@@ -87,9 +90,13 @@ static const char *TAG = "link.voice";
 #define VOICE_TASK_STACK    (4096 + MG_VOICE_ENCODER_STACK)
 #endif
 
-typedef enum { EVT_PRESS, EVT_RELEASE } voice_evt_t;
+// EVT_SPEAK only wakes the voice task: the text waits in s_speak_q.
+typedef enum { EVT_PRESS, EVT_RELEASE, EVT_SPEAK } voice_evt_t;
 
 static QueueHandle_t s_events;
+#if CONFIG_MUSE_HA_TTS
+static QueueHandle_t s_speak_q;   // voice.speak's text (malloc'd), for the voice task
+#endif
 #if CONFIG_MUSE_GADGET_BLE_AUDIO
 // Where the press being handled goes (mg_voice.h), decided on the button task.
 static volatile mg_route_t s_route = MG_ROUTE_WIFI;
@@ -153,11 +160,13 @@ static void dial_task(void *arg) {
     }
 }
 
-// Did a press arrive? Releases are dropped.
+// Did a press arrive? Releases are dropped. A speak request ends the wait
+// with no press, so the voice task gets to it (voice_task).
 static bool pressed_again(TickType_t wait) {
     voice_evt_t evt;
     while (xQueueReceive(s_events, &evt, wait) == pdTRUE) {
         if (evt == EVT_PRESS) return true;
+        if (evt == EVT_SPEAK) return false;
         wait = 0;
     }
     return false;
@@ -683,6 +692,32 @@ static bool run_turn(void) {
     return again;
 }
 
+#if CONFIG_MUSE_HA_TTS
+// voice.speak's text, played like a reply. Returns true if a press
+// interrupted it.
+static bool speak_turn(const char *text) {
+    atomic_store(&s_wifi_turn, true);
+    voice_player_stop();
+    led_status_set_level(0);
+    led_status_set_voice(LED_VOICE_BUFFERING);
+    bool again = muse_chat_speak(text) ? reply() : fail("speech unavailable");
+    atomic_store(&s_wifi_turn, false);
+    return again;
+}
+
+// A voice.speak request waiting: speak it, and a press during it starts a
+// turn as during any reply. False if none was waiting.
+static bool speak_waiting(void) {
+    char *text;
+    if (!s_speak_q || xQueueReceive(s_speak_q, &text, 0) != pdTRUE) return false;
+    bool again = speak_turn(text);
+    free(text);
+    s_wake_triggered = false;
+    while (again) again = run_turn();
+    return true;
+}
+#endif
+
 // Runs on the button task. Claims the press only when a turn can run, so the
 // button keeps its setup role otherwise.
 static bool on_press(bool pressed) {
@@ -767,9 +802,12 @@ static wake_wait_t wake_word_wait(void) {
         // The button still works while listening: on_press only queues a
         // press when a turn can run, so a queued press here is a real one.
         voice_evt_t evt;
-        if (xQueueReceive(s_events, &evt, 0) == pdTRUE && evt == EVT_PRESS) {
-            out = WAKE_WAIT_PRESS;
-            break;
+        if (xQueueReceive(s_events, &evt, 0) == pdTRUE) {
+            if (evt == EVT_PRESS) {
+                out = WAKE_WAIT_PRESS;
+                break;
+            }
+            if (evt == EVT_SPEAK) break;   // IDLE: the voice task speaks, then listens again
         }
         if (esp_timer_get_time() >= next_poll) {
             next_poll += WAKE_POLL_US;
@@ -803,6 +841,9 @@ static void voice_task(void *arg) {
     ESP_LOGI(TAG, "ready");
 
     for (;;) {
+#if CONFIG_MUSE_HA_TTS
+        if (speak_waiting()) continue;
+#endif
 #if CONFIG_MUSE_GADGET_BLE_AUDIO
         // A musegadgets client may start capture itself (start_mic).
         if (mg_voice_capture_requested()) {
@@ -843,6 +884,11 @@ void voice_init(void) {
         ESP_LOGE(TAG, "no memory for voice chat");
         return;
     }
+#if CONFIG_MUSE_HA_TTS
+    s_speak_q = xQueueCreate(2, sizeof(char *));
+    if (!s_speak_q) ESP_LOGW(TAG, "no memory for voice.speak");
+    muse_ha_tts_init();   // the session's speech provider: before muse_chat_start
+#endif
     atomic_store(&s_volume, load_volume());
     voice_chat_refresh();
     muse_chat_start();
@@ -933,3 +979,43 @@ cJSON *voice_configure_command(cJSON *params) {
     cJSON_AddNumberToObject(result, "volume", atomic_load(&s_volume));
     return result;
 }
+
+#if CONFIG_MUSE_HA_TTS
+static cJSON *speak_error(const char *code, const char *message) {
+    cJSON *result = cJSON_CreateObject();
+    cJSON_AddBoolToObject(result, "ok", false);
+    cJSON *error = cJSON_AddObjectToObject(result, "error");
+    cJSON_AddStringToObject(error, "code", code);
+    cJSON_AddStringToObject(error, "message", message);
+    return result;
+}
+
+cJSON *voice_speak_command(cJSON *params) {
+    cJSON *text = params ? cJSON_GetObjectItem(params, "text") : NULL;
+    if (!cJSON_IsString(text) || !text->valuestring[0]) {
+        return speak_error("invalid_params", "text must be a non-empty string");
+    }
+    if (!atomic_load(&s_ready) || !s_speak_q) {
+        return speak_error("not_ready", "audio hardware unavailable");
+    }
+    if (!muse_ha_tts_ready()) {
+        return speak_error("not_configured", "Home Assistant TTS is not configured");
+    }
+    size_t len = strlen(text->valuestring);
+    char *copy = strdup(text->valuestring);
+    if (!copy) {
+        return speak_error("out_of_memory", "no memory for the text");
+    }
+    if (xQueueSend(s_speak_q, &copy, 0) != pdTRUE) {
+        free(copy);
+        return speak_error("busy", "too many announcements waiting");
+    }
+    voice_evt_t evt = EVT_SPEAK;
+    xQueueSend(s_events, &evt, 0);
+    ESP_LOGI(TAG, "voice.speak queued (%u bytes)", (unsigned)len);   // (copy is the voice task's now)
+    cJSON *result = cJSON_CreateObject();
+    cJSON_AddBoolToObject(result, "ok", true);
+    cJSON_AddBoolToObject(result, "queued", true);
+    return result;
+}
+#endif

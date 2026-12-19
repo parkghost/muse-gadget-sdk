@@ -398,6 +398,9 @@ elseif(CONFIG_HOMEHUB_VOICE)
             list(APPEND srcs "muse_call_register.c")
         endif()
     endif()
+    if(CONFIG_MUSE_HA_TTS)
+        list(APPEND srcs "muse_ha_tts.c" "muse_ha_tts_util.c")
+    endif()
 endif()
 
 set(muse_priv_requires

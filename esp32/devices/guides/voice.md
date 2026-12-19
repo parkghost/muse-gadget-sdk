@@ -27,6 +27,8 @@ commands it lists.
   note, sent on release. Muse answers in the Muse app.
 - The dial sets the speaker volume on the Voice PE. If it lists
   `voice.configure`, the volume it sets is kept across restarts.
+- If it lists `voice.speak`, Muse can speak timers, reminders or announcements
+  aloud on the speaker.
 - If it lists `device.discover`, it's a bridge to the home network. The scan
   runs from the gadget and takes up to about 90 seconds: work from the last
   result rather than starting another. Muse can reach the devices it finds

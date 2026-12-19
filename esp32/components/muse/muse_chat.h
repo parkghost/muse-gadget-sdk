@@ -92,6 +92,16 @@ void muse_chat_turn_end(void);
 /* Abandons the turn (tap, or barge-in during the reply). */
 void muse_chat_turn_cancel(void);
 
+/*
+ * Speaks `text` through the muse_tts.h provider as a turn of its own, played
+ * like a reply (muse_chat_turn_event and muse_chat_turn_read): for a timer,
+ * a reminder or an announcement. Muse is neither asked nor needed, so it
+ * works offline. Ends any voice turn in progress. The turn fails if the
+ * provider declines or fails before any audio. False, with nothing started,
+ * if no provider is set, `text` is empty, or the session isn't running.
+ */
+bool muse_chat_speak(const char *text);
+
 /* For the note muse_chat_turn_begin() just started (call it after that): `wanted`, NULL for none, is asked on
  * Muse's session task before each part of the note goes up. Once it answers false the note stops there, its request
  * reset, and the turn ends with an error. A hands-free note's is whether listening is still on, so turning it off

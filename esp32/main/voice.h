@@ -26,6 +26,7 @@
 #include <stdint.h>
 
 #include "cJSON.h"
+#include "sdkconfig.h"
 
 // Start the voice task. It brings up the audio hardware and then takes over
 // the button whenever a turn can run.
@@ -34,6 +35,11 @@ void voice_init(void);
 // voice.configure: sets the speaker volume (0-100), kept in NVS. The dial on
 // top sets it too.
 cJSON *voice_configure_command(cJSON *params);
+
+#if CONFIG_MUSE_HA_TTS
+// voice.speak: queues text to be spoken aloud through Home Assistant TTS.
+cJSON *voice_speak_command(cJSON *params);
+#endif
 
 // The bench volume's console word: vol=N (RAM only, never stored),
 // vol=saved, vol?. True when the line was one of them (answered "@vol ...").

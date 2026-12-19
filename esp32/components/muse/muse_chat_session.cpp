@@ -155,6 +155,8 @@ static_assert(MP3_BUF > MP3_POLL_ROOM + MP3_HOLD, "reads would stall with the MP
 #define CAPTION_TEXT 1024                  /* a message's text, for captions timed to its speech */
 #if CONFIG_MUSE_BOARD_SENSECAP_WATCHER || CONFIG_MUSE_LATEST_REPLY
 #define TEXT_MAX (32 * 1024)               /* the whole reply, kept for later review, in PSRAM */
+#elif CONFIG_MUSE_HA_TTS
+#define TEXT_MAX (4 * 1024)                /* spoken whole, not cut at the caption's length, in PSRAM */
 #else
 #define TEXT_MAX CAPTION_TEXT
 #endif
@@ -207,6 +209,7 @@ enum cmd_type_t : uint8_t {
 #if CONFIG_MUSE_DICTATION_FIELD
     CMD_DICTATE,
 #endif
+    CMD_SPEAK,               /* muse_chat_speak: text for the muse_tts.h provider, no Muse turn */
 };
 
 struct cmd_t {
@@ -377,6 +380,7 @@ struct turn_t {
     int tts_msg;             /* message being fetched (or shown, speaker off), or -1 */
     bool silent;             /* speaker off: tts_msg is paced by silence, not fetched */
     bool spoken;             /* tts_msg's MP3 comes from the muse_tts.h provider */
+    bool local;              /* muse_chat_speak's turn: spoken here, never sent to Muse */
     bool taken_back;         /* the reply shown was emptied with nothing in its place: the caption shows nothing */
     uint8_t *mp3;            /* MP3_BUF */
     size_t mp3_len;
@@ -1691,8 +1695,8 @@ static void turn_done(bool complete)
     turn_finish();
 }
 
-/* Ends any turn in progress and starts a fresh one. False if Hatch can't be reached. */
-static bool turn_start(uint32_t gen, bool text
+/* Ends any turn in progress and starts a fresh one, not yet connected. */
+static void turn_reset(uint32_t gen, bool text
 #if CONFIG_MUSE_BOARD_WXM_WG1200
                        , bool ui_text = false, const char *prompt_text = nullptr
 #endif
@@ -1754,11 +1758,46 @@ static bool turn_start(uint32_t gen, bool text
         }
     }
 #endif
+}
+
+/* Ends any turn in progress and starts a fresh one. False if Hatch can't be reached. */
+static bool turn_start(uint32_t gen, bool text
+#if CONFIG_MUSE_BOARD_WXM_WG1200
+                       , bool ui_text = false, const char *prompt_text = nullptr
+#endif
+)
+{
+#if CONFIG_MUSE_BOARD_WXM_WG1200
+    turn_reset(gen, text, ui_text, prompt_text);
+#else
+    turn_reset(gen, text);
+#endif
     if (!ensure_connected()) {
         turn_fail(muse_chat_configured() ? "CAN'T REACH MUSE" : "MUSE NOT SET UP");
         return false;
     }
     return true;
+}
+
+/* CMD_SPEAK: a turn of one message, `text`, spoken through the muse_tts.h
+ * provider and played like a reply. It needs no connection to Muse and sends
+ * it nothing; speak_check() ends it. */
+static void speak_begin(uint32_t gen, const char *text)
+{
+    turn_reset(gen, false);
+    s_turn.local = true;
+    if (!s_turn.texts || !text || !text[0]) {
+        turn_fail("NOTHING TO SPEAK");
+        return;
+    }
+    strlcpy(s_turn.texts, text, TEXT_MAX);
+    msg_t &m = s_turn.msgs[0];
+    strlcpy(m.id, "speak", sizeof(m.id));
+    m.len = strlen(s_turn.texts);
+    m.done = true;
+    m.tts = TTS_QUEUED;
+    s_turn.nmsgs = 1;
+    s_turn.phase = P_WAIT_REPLY;
 }
 
 static void turn_begin(uint32_t gen)
@@ -3794,6 +3833,24 @@ static void check_turn(void)
     }
 }
 
+/* Ends a muse_chat_speak turn: done once its speech has played, failed if
+ * the provider declined it or failed before any audio (a silent caption is no
+ * use to whoever asked to hear it), or if it runs past the turn cap. */
+static void speak_check(void)
+{
+    if (s_turn.phase != P_WAIT_REPLY || !s_turn.local) {
+        return;
+    }
+    const msg_t &m = s_turn.msgs[0];
+    if (m.tts == TTS_ACTIVE && !s_turn.spoken) {
+        turn_fail("CAN'T SPEAK");
+    } else if (m.tts == TTS_FINISHED) {
+        turn_done(true);
+    } else if (now_us() - s_turn.start_us > TURN_CAP_US) {
+        turn_fail("SPEECH TIMED OUT");
+    }
+}
+
 /* ---- Inbound dispatch ---- */
 
 /* Splits NDJSON; calls fn for each complete line. */
@@ -4555,7 +4612,7 @@ static bool cr_poll(void)
 
 static void drop_connection(const char *why)
 {
-    bool in_turn = s_turn.phase != P_IDLE;
+    bool in_turn = s_turn.phase != P_IDLE && !s_turn.local;   /* a muse_chat_speak turn needs no connection */
     noise_device_key_auth_result_t device = s_device_close;
     s_device_close = NOISE_DEVICE_KEY_AUTH_OK;
     disconnect(why);
@@ -4709,6 +4766,12 @@ static void handle(const cmd_t &cmd)
             turn_finish();
         }
         break;
+    case CMD_SPEAK:
+        if (cmd.gen == s_gen.load()) {   /* (not superseded by a press or a later speak) */
+            speak_begin(cmd.gen, cmd.text);
+        }
+        free(cmd.text);
+        break;
     case CMD_TEXT:
 #if CONFIG_MUSE_BOARD_WXM_WG1200
     case CMD_UI_TEXT:
@@ -4844,6 +4907,7 @@ static void chat_task(void *arg)
 #if CONFIG_MUSE_REALTIME_VOICE_CALL_REGISTER
                       : s_cr.hb.active || s_cr.linger_until ? 20   /* (Link taking a call's commands back) */
 #endif
+                      : s_turn.local && s_turn.phase != P_IDLE ? 2   /* (speaking, connected or not) */
                       : !s_connected ? (s_resting ? -1 : 200)
                       : s_turn.phase != P_IDLE ? 2
                       : s_resting ? 500 : 20;
@@ -4864,6 +4928,11 @@ static void chat_task(void *arg)
 #if CONFIG_MUSE_REALTIME_VOICE_CALL_REGISTER
         cr_handback_poll();   /* connected or not */
 #endif
+        if (s_turn.local && s_turn.phase == P_WAIT_REPLY) {   /* muse_chat_speak: connected or not */
+            start_tts();
+            decode();
+            speak_check();
+        }
         if (!s_connected) {
             if (!muse_wifi_connected()) {
                 s_auto_next_us = 0;
@@ -4912,14 +4981,16 @@ static void chat_task(void *arg)
             drop_connection("send failed");
             continue;
         }
-        if (s_turn.phase == P_WAIT_REPLY) {
+        if (s_turn.phase == P_WAIT_REPLY && !s_turn.local) {
             start_tts();
             decode();
         }
         if (!s_connected) {
             continue;
         }
-        check_turn();
+        if (!s_turn.local) {
+            check_turn();
+        }
         for (auto &stream : s_streams) {
             if (stream.kind == K_OPTION_STATE && now_us() - s_option_state_us > 15000000) {
                 muse_options_result(s_option_save->generation, MUSE_OPTIONS_SELECTED, false,
@@ -5278,6 +5349,25 @@ extern "C" bool muse_session_call_register(uint32_t gen)
 }
 #endif
 #endif
+
+extern "C" bool muse_chat_speak(const char *text)
+{
+    if (!s_cmds || !s_tts.load() || !text || !text[0]) {
+        return false;
+    }
+    char *copy = strdup(text);
+    if (!copy) {
+        return false;
+    }
+    uint32_t gen = ++s_gen;   /* like a press: events of the turn before are dropped */
+    drain_out();
+    cmd_t cmd{ CMD_SPEAK, gen, copy };
+    if (xQueueSend(s_cmds, &cmd, pdMS_TO_TICKS(100)) != pdTRUE) {
+        free(copy);
+        return false;
+    }
+    return true;
+}
 
 extern "C" void muse_chat_text_turn(char *text)
 {
