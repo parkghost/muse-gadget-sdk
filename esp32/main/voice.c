@@ -37,8 +37,12 @@
 #include "voice_board.h"
 #include "voice_muse_chat.h"
 #include "voice_player.h"
-#if CONFIG_MUSE_HA_TTS
-#include "muse_ha_tts.h"
+#if CONFIG_MUSE_TTS
+#include "muse_http_tts.h"
+#endif
+#if CONFIG_MUSE_AZURE_TTS
+#include "muse_azure_tts.h"
+#include "muse_azure_tts_util.h"
 #endif
 // "Hey Muse" on this (Link) voice path, through wake_word.c; the full UI
 // has its own glue (components/muse/muse_wakeword_glue.c).
@@ -62,6 +66,16 @@
 static const char *TAG = "link.voice";
 
 #define KEY_VOLUME          "voice_volume"
+#if CONFIG_MUSE_AZURE_TTS
+// Azure AI Speech's settings, set while running (tts.* on the console, and
+// voice.configure's tts_voice). Absent: the build's CONFIG_MUSE_AZURE_TTS_*.
+#define KEY_TTS_REGION      "tts_region"
+#define KEY_TTS_KEY         "tts_key"
+#define KEY_TTS_VOICE       "tts_voice"
+typedef bool (*tts_setter_t)(const char *value);
+static void load_tts_settings(void);
+static const char *change_tts_setting(const char *key, tts_setter_t set, const char *value);
+#endif
 #define DEFAULT_VOLUME      60
 // Volume change per detent of the dial.
 #define VOLUME_STEP         5
@@ -94,7 +108,7 @@ static const char *TAG = "link.voice";
 typedef enum { EVT_PRESS, EVT_RELEASE, EVT_SPEAK } voice_evt_t;
 
 static QueueHandle_t s_events;
-#if CONFIG_MUSE_HA_TTS
+#if CONFIG_MUSE_TTS
 static QueueHandle_t s_speak_q;   // voice.speak's text (malloc'd), for the voice task
 #endif
 #if CONFIG_MUSE_GADGET_BLE_AUDIO
@@ -692,7 +706,7 @@ static bool run_turn(void) {
     return again;
 }
 
-#if CONFIG_MUSE_HA_TTS
+#if CONFIG_MUSE_TTS
 // voice.speak's text, played like a reply. Returns true if a press
 // interrupted it.
 static bool speak_turn(const char *text) {
@@ -841,7 +855,7 @@ static void voice_task(void *arg) {
     ESP_LOGI(TAG, "ready");
 
     for (;;) {
-#if CONFIG_MUSE_HA_TTS
+#if CONFIG_MUSE_TTS
         if (speak_waiting()) continue;
 #endif
 #if CONFIG_MUSE_GADGET_BLE_AUDIO
@@ -884,10 +898,13 @@ void voice_init(void) {
         ESP_LOGE(TAG, "no memory for voice chat");
         return;
     }
-#if CONFIG_MUSE_HA_TTS
+#if CONFIG_MUSE_TTS
     s_speak_q = xQueueCreate(2, sizeof(char *));
     if (!s_speak_q) ESP_LOGW(TAG, "no memory for voice.speak");
-    muse_ha_tts_init();   // the session's speech provider: before muse_chat_start
+#if CONFIG_MUSE_AZURE_TTS
+    load_tts_settings();
+#endif
+    muse_http_tts_init();   // the session's speech provider: before muse_chat_start
 #endif
     atomic_store(&s_volume, load_volume());
     voice_chat_refresh();
@@ -966,6 +983,17 @@ cJSON *voice_configure_command(cJSON *params) {
         }
     }
 
+#if CONFIG_MUSE_AZURE_TTS
+    cJSON *tts_voice = cJSON_GetObjectItem(params, "tts_voice");
+    if (!why && tts_voice) {
+        if (!cJSON_IsString(tts_voice) || !muse_azure_tts_valid_voice(tts_voice->valuestring)) {
+            why = "tts_voice must be an Azure voice name such as zh-TW-HsiaoChenNeural";
+        } else if (change_tts_setting(KEY_TTS_VOICE, muse_azure_tts_set_voice, tts_voice->valuestring)) {
+            why = "tts_voice could not be stored";
+        }
+    }
+#endif
+
     cJSON *result = cJSON_CreateObject();
     if (why) {
         cJSON_AddBoolToObject(result, "ok", false);
@@ -977,10 +1005,15 @@ cJSON *voice_configure_command(cJSON *params) {
     }
     cJSON_AddBoolToObject(result, "ok", true);
     cJSON_AddNumberToObject(result, "volume", atomic_load(&s_volume));
+#if CONFIG_MUSE_AZURE_TTS
+    char voice[64];
+    muse_azure_tts_get(NULL, 0, voice, sizeof(voice), NULL);
+    cJSON_AddStringToObject(result, "tts_voice", voice);
+#endif
     return result;
 }
 
-#if CONFIG_MUSE_HA_TTS
+#if CONFIG_MUSE_TTS
 static cJSON *speak_error(const char *code, const char *message) {
     cJSON *result = cJSON_CreateObject();
     cJSON_AddBoolToObject(result, "ok", false);
@@ -990,32 +1023,122 @@ static cJSON *speak_error(const char *code, const char *message) {
     return result;
 }
 
+// Queues `text` for the voice task to speak. NULL once queued, else the
+// error code (and *message why).
+static const char *speak_queue(const char *text, const char **message) {
+    if (!atomic_load(&s_ready) || !s_speak_q) {
+        *message = "audio hardware unavailable";
+        return "not_ready";
+    }
+    if (!muse_http_tts_ready()) {
+        *message = "text-to-speech is not configured";
+        return "not_configured";
+    }
+    size_t len = strlen(text);
+    char *copy = strdup(text);
+    if (!copy) {
+        *message = "no memory for the text";
+        return "out_of_memory";
+    }
+    if (xQueueSend(s_speak_q, &copy, 0) != pdTRUE) {
+        free(copy);
+        *message = "too many announcements waiting";
+        return "busy";
+    }
+    voice_evt_t evt = EVT_SPEAK;
+    xQueueSend(s_events, &evt, 0);
+    ESP_LOGI(TAG, "voice.speak queued (%u bytes)", (unsigned)len);   // (copy is the voice task's now)
+    return NULL;
+}
+
 cJSON *voice_speak_command(cJSON *params) {
     cJSON *text = params ? cJSON_GetObjectItem(params, "text") : NULL;
     if (!cJSON_IsString(text) || !text->valuestring[0]) {
         return speak_error("invalid_params", "text must be a non-empty string");
     }
-    if (!atomic_load(&s_ready) || !s_speak_q) {
-        return speak_error("not_ready", "audio hardware unavailable");
-    }
-    if (!muse_ha_tts_ready()) {
-        return speak_error("not_configured", "Home Assistant TTS is not configured");
-    }
-    size_t len = strlen(text->valuestring);
-    char *copy = strdup(text->valuestring);
-    if (!copy) {
-        return speak_error("out_of_memory", "no memory for the text");
-    }
-    if (xQueueSend(s_speak_q, &copy, 0) != pdTRUE) {
-        free(copy);
-        return speak_error("busy", "too many announcements waiting");
-    }
-    voice_evt_t evt = EVT_SPEAK;
-    xQueueSend(s_events, &evt, 0);
-    ESP_LOGI(TAG, "voice.speak queued (%u bytes)", (unsigned)len);   // (copy is the voice task's now)
+    const char *message = NULL;
+    const char *code = speak_queue(text->valuestring, &message);
+    if (code) return speak_error(code, message);
     cJSON *result = cJSON_CreateObject();
     cJSON_AddBoolToObject(result, "ok", true);
     cJSON_AddBoolToObject(result, "queued", true);
     return result;
+}
+#endif
+
+#if CONFIG_MUSE_AZURE_TTS
+// One stored setting at startup: a value the setter refuses (from an older
+// build, say) is left out, and the build's stays.
+static void load_tts_setting(const char *key, tts_setter_t set) {
+    char buf[160];
+    if (!config_get_str(key, buf, sizeof(buf)) || !buf[0]) return;
+    if (!set(buf)) ESP_LOGW(TAG, "stored %s isn't valid; using the build's", key);
+    memset(buf, 0, sizeof(buf));
+}
+
+static void load_tts_settings(void) {
+    load_tts_setting(KEY_TTS_REGION, muse_azure_tts_set_region);
+    load_tts_setting(KEY_TTS_KEY, muse_azure_tts_set_key);
+    load_tts_setting(KEY_TTS_VOICE, muse_azure_tts_set_voice);
+}
+
+// Applies one setting and keeps it. NULL when done, else why not.
+static const char *change_tts_setting(const char *key, tts_setter_t set, const char *value) {
+    if (!set(value)) return "invalid";
+    if (!config_set_str(key, value)) return "storage";
+    return NULL;
+}
+
+static void print_tts_status(void) {
+    char region[32], voice[64];
+    bool has_key = false;
+    muse_azure_tts_get(region, sizeof(region), voice, sizeof(voice), &has_key);
+    printf("@tts service=azure region=%s voice=%s key=%s ready=%s\n",
+           region[0] ? region : "-", voice, has_key ? "set" : "unset",
+           muse_http_tts_ready() ? "yes" : "no");
+    fflush(stdout);
+}
+
+bool voice_tts_word(const char *line) {
+    if (strncmp(line, "tts", 3) != 0 || (line[3] != '?' && line[3] != '.')) return false;
+    const char *err = NULL;
+    if (!strcmp(line, "tts?")) {
+        print_tts_status();
+        return true;
+    } else if (!strncmp(line, "tts.region=", 11)) {
+        err = change_tts_setting(KEY_TTS_REGION, muse_azure_tts_set_region, line + 11);
+    } else if (!strncmp(line, "tts.key=", 8)) {
+        // Never logged or echoed. An empty key turns speech off.
+        err = change_tts_setting(KEY_TTS_KEY, muse_azure_tts_set_key, line + 8);
+    } else if (!strncmp(line, "tts.voice=", 10)) {
+        err = change_tts_setting(KEY_TTS_VOICE, muse_azure_tts_set_voice, line + 10);
+    } else if (!strcmp(line, "tts.reset")) {
+        // Back to the build's settings.
+        config_erase_key(KEY_TTS_REGION);
+        config_erase_key(KEY_TTS_KEY);
+        config_erase_key(KEY_TTS_VOICE);
+        muse_azure_tts_set_region(CONFIG_MUSE_AZURE_TTS_REGION);
+        muse_azure_tts_set_key(CONFIG_MUSE_AZURE_TTS_KEY);
+        muse_azure_tts_set_voice(CONFIG_MUSE_AZURE_TTS_VOICE);
+    } else if (!strncmp(line, "tts.say=", 8)) {
+        // Speak a line now, as voice.speak does: tries the settings without Muse.
+        const char *message = NULL;
+        const char *code = line[8] ? speak_queue(line + 8, &message) : "invalid";
+        if (code) printf("@tts error %s\n", code);
+        else printf("@tts ok\n");
+        fflush(stdout);
+        return true;
+    } else {
+        printf("@tts error usage: tts? | tts.region=R | tts.key=K | tts.voice=V | tts.reset | tts.say=TEXT\n");
+        fflush(stdout);
+        return true;
+    }
+    if (err) {
+        printf("@tts error %s\n", err);
+        fflush(stdout);
+        return true;
+    }
+    print_tts_status();
+    return true;
 }
 #endif

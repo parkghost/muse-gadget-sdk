@@ -56,11 +56,11 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # NimBLE host's allocations in PSRAM so pairing has room.
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
 
-# Speak push-to-talk replies via local Home Assistant TTS (set token before flashing).
-CONFIG_MUSE_HA_TTS=y
-CONFIG_MUSE_HA_TTS_URL="http://192.168.10.34:8123"
-CONFIG_MUSE_HA_TTS_ENGINE_ID="tts.edge_tts"
-CONFIG_MUSE_HA_TTS_TOKEN=""
+# Speak push-to-talk replies with Azure AI Speech, straight from the gadget.
+# Set CONFIG_MUSE_AZURE_TTS_REGION and CONFIG_MUSE_AZURE_TTS_KEY in the build
+# directory's sdkconfig before flashing, never here.
+CONFIG_MUSE_AZURE_TTS=y
+CONFIG_MUSE_AZURE_TTS_VOICE="zh-TW-HsiaoChenNeural"
 
 # No home-network tunnel: the VM gets no route into the owner's LAN through
 # this speaker. The control session, voice and setup work as before.

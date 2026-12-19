@@ -155,7 +155,7 @@ static_assert(MP3_BUF > MP3_POLL_ROOM + MP3_HOLD, "reads would stall with the MP
 #define CAPTION_TEXT 1024                  /* a message's text, for captions timed to its speech */
 #if CONFIG_MUSE_BOARD_SENSECAP_WATCHER || CONFIG_MUSE_LATEST_REPLY
 #define TEXT_MAX (32 * 1024)               /* the whole reply, kept for later review, in PSRAM */
-#elif CONFIG_MUSE_HA_TTS
+#elif CONFIG_MUSE_TTS
 #define TEXT_MAX (4 * 1024)                /* spoken whole, not cut at the caption's length, in PSRAM */
 #else
 #define TEXT_MAX CAPTION_TEXT

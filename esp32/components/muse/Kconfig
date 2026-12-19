@@ -1076,14 +1076,37 @@ if MUSE_REALTIME_VOICE
 
 endif
 
-    config MUSE_HA_TTS
-        bool "Speak push-to-talk replies via Home Assistant TTS"
+    choice MUSE_TTS_SERVICE
+        prompt "Speak push-to-talk replies with"
         depends on HOMEHUB_VOICE && SPIRAM
-        default n
+        default MUSE_TTS_OFF
         help
-            Speak push-to-talk replies, and the voice.speak command's text,
-            with a local Home Assistant's TTS (/api/tts_get_url), playing the
-            MP3 it returns. It is the session's muse_tts.h provider.
+            The text-to-speech service that speaks push-to-talk replies, and
+            the voice.speak command's text, as the session's muse_tts.h
+            provider. Without one, replies are shown in silence.
+
+    config MUSE_TTS_OFF
+        bool "Nothing: replies stay text"
+
+    config MUSE_HA_TTS
+        bool "Home Assistant TTS"
+        help
+            A local Home Assistant's TTS (/api/tts_get_url), playing the MP3
+            it returns.
+
+    config MUSE_AZURE_TTS
+        bool "Azure AI Speech"
+        help
+            Azure AI Speech's text-to-speech REST API, called from the gadget
+            over HTTPS; the MP3 plays as it arrives. The free (F0) tier covers
+            0.5 million characters a month.
+
+    endchoice
+
+    # A speech service is set: voice.speak is offered and replies are kept whole.
+    config MUSE_TTS
+        bool
+        default y if MUSE_HA_TTS || MUSE_AZURE_TTS
 
 if MUSE_HA_TTS
 
@@ -1112,6 +1135,32 @@ if MUSE_HA_TTS
         help
             Optional language/voice code passed to /api/tts_get_url. Leave
             empty to use the TTS integration's default voice/language.
+
+endif
+
+if MUSE_AZURE_TTS
+
+    config MUSE_AZURE_TTS_REGION
+        string "Azure Speech resource region"
+        default ""
+        help
+            The Speech resource's region, e.g. japanwest or eastasia. Speech
+            goes to https://<region>.tts.speech.microsoft.com.
+
+    config MUSE_AZURE_TTS_KEY
+        string "Azure Speech resource key"
+        default ""
+        help
+            One of the Speech resource's keys. Keep private: set it in the
+            build directory's sdkconfig, never in a tracked file. If empty,
+            replies stay text.
+
+    config MUSE_AZURE_TTS_VOICE
+        string "Azure neural voice"
+        default "zh-TW-HsiaoChenNeural"
+        help
+            The voice's short name, e.g. zh-TW-HsiaoChenNeural or
+            zh-TW-YunJheNeural. Its language (zh-TW) is taken from the name.
 
 endif
 
