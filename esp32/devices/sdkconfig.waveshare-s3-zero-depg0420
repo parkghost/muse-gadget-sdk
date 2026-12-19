@@ -19,8 +19,9 @@
 #
 # Sources: esptool flash_id on the board for the chip, PSRAM and flash; the
 # Waveshare wiki (waveshare.com/wiki/ESP32-S3-Zero) for BOOT; the panel
-# wiring (SCLK 4, MOSI 3, CS 5, DC 1, RST 2, BUSY 6) from the board's own
-# ESPHome config. The pins are in main/epd_ssd1683.c.
+# wiring from the board's own ESPHome config. The pins are in
+# main/epd_ssd1683.c: this is wiring v2 (SCLK 4, MOSI 3, CS 5, DC 1, RST 2,
+# BUSY 6); sdkconfig.waveshare-s3-zero-depg0420-v1 selects v1.
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_MUSE_DEVICE_MODEL_ID="muse-gadget-waveshare-s3-zero-depg0420"
 CONFIG_MUSE_DEVICE_MODEL_NAME="Waveshare ESP32-S3-Zero + DEPG0420 4.2inch e-Paper"

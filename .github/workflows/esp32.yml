@@ -228,6 +228,9 @@ jobs:
           - board: waveshare-s3-zero-depg0420
             target: esp32s3
             overlays: ";devices/sdkconfig.waveshare-s3-zero-depg0420"
+          - board: waveshare-s3-zero-depg0420-v1
+            target: esp32s3
+            overlays: ";devices/sdkconfig.waveshare-s3-zero-depg0420;devices/sdkconfig.waveshare-s3-zero-depg0420-v1"
           - board: waveshare-s3-lcd-35
             target: esp32s3
             overlays: ";devices/sdkconfig.waveshare-s3-lcd-35"
