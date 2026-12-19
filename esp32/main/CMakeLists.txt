@@ -69,7 +69,7 @@ if(CONFIG_HOMEHUB_BLE_COMMANDS)
     list(APPEND GADGET_SRCS "../../xplat/ble_commands/src/ble_commands.c")
 endif()
 
-if(CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE)
+if(CONFIG_HOMEHUB_PAIR_CONFIRM_SERIAL)
     list(APPEND GADGET_SRCS "pair_confirm_console.c")
 endif()
 

@@ -30,8 +30,11 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 # The e-paper shows a status screen.
 CONFIG_HOMEHUB_LED_BACKEND_S3_ZERO_SSD1683=y
 CONFIG_HOMEHUB_BLE_NAME_SUFFIX="-Disp"
-# BOOT button on GPIO0; the only user button.
+# BOOT button on GPIO0; the only user button. It's inside the case once
+# assembled, so the web flasher confirms setups over USB instead (BOOT
+# still works).
 CONFIG_HOMEHUB_BUTTON_GPIO=0
+CONFIG_HOMEHUB_PAIR_CONFIRM_USB=y
 
 # 4 MB embedded flash: one app slot, no OTA.
 CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
