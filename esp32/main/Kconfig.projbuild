@@ -916,6 +916,10 @@ menu "ESP32 Device SDK"
             bool "ESP32-C3 0.42 inch SSD1306 OLED (72x40 text status)"
             depends on IDF_TARGET_ESP32C3
 
+        config HOMEHUB_LED_BACKEND_C3_EPD29
+            bool "ESP32-C3 Super Mini Plus with a 2.9 inch e-paper (status screen)"
+            depends on IDF_TARGET_ESP32C3
+
         config HOMEHUB_LED_BACKEND_NONE
             bool "No status LED"
     endchoice
@@ -953,6 +957,37 @@ menu "ESP32 Device SDK"
             bool "v2: SCLK 4, MOSI 3, CS 5, DC 1, RST 2, BUSY 6"
     endchoice
 
+    choice HOMEHUB_C3_EPD29_WIRING
+        prompt "ESP32-C3 Super Mini Plus e-paper wiring"
+        depends on HOMEHUB_LED_BACKEND_C3_EPD29
+        default HOMEHUB_C3_EPD29_WIRING_V1
+        help
+            Which GPIOs the ESP32-C3 Super Mini Plus EPD adapter uses.
+
+        config HOMEHUB_C3_EPD29_WIRING_V1
+            bool "v1: SCLK 6, MOSI 7, CS 10, DC 3, RST 4, BUSY 20"
+        config HOMEHUB_C3_EPD29_WIRING_V2
+            bool "v2: SCLK 4, MOSI 3, CS 0, DC 1, RST 2, BUSY 21"
+    endchoice
+
+    choice HOMEHUB_C3_EPD29_PANEL
+        prompt "ESP32-C3 Super Mini Plus 2.9 inch e-paper panel"
+        depends on HOMEHUB_LED_BACKEND_C3_EPD29
+        default HOMEHUB_C3_EPD29_PANEL_GDEW029T5D
+        help
+            Which 2.9 inch e-paper panel is attached. Additional panels
+            (such as GDEH029A1 or 4-gray modes) can be added here.
+
+        config HOMEHUB_C3_EPD29_PANEL_GDEW029T5D
+            bool "GDEW029T5D (UC8151D, 128x296 monochrome)"
+
+        config HOMEHUB_C3_EPD29_PANEL_GDEW029T5D_GRAY4
+            bool "GDEW029T5D (UC8151D, 128x296 4-level gray)"
+
+        config HOMEHUB_C3_EPD29_PANEL_GDEH029A1
+            bool "GDEH029A1 (SSD1608, 128x296 monochrome)"
+    endchoice
+
     config HOMEHUB_EPD154G_FAST_REFRESH
         bool "Waveshare ESP32-S3-ePaper-1.54G fast refresh"
         depends on HOMEHUB_LED_BACKEND_WAVESHARE_EPD154G
@@ -978,6 +1013,7 @@ menu "ESP32 Device SDK"
         default y if HOMEHUB_LED_BACKEND_WAVESHARE_SSD1681
         default y if HOMEHUB_LED_BACKEND_WAVESHARE_EPD154G
         default y if HOMEHUB_LED_BACKEND_S3_ZERO_SSD1683
+        default y if HOMEHUB_LED_BACKEND_C3_EPD29
         default y if HOMEHUB_LED_BACKEND_OLIGHKER_AIO_01_EPD420_4C
         help
             Set for backends with a display: the status bars, animation and

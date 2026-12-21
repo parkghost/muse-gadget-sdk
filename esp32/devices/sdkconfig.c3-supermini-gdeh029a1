@@ -1,0 +1,20 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Nologo ESP32-C3 Super Mini Plus with a Good Display GDEH029A1 (SSD1608,
+# 128x296 monochrome, rotated 270 degrees to 296x128). Load after
+# sdkconfig.c3-supermini-gdew029t5d, which has everything else.
+CONFIG_MUSE_DEVICE_MODEL_ID="muse-gadget-c3-supermini-gdeh029a1"
+CONFIG_MUSE_DEVICE_MODEL_NAME="Nologo ESP32-C3 Super Mini Plus + E029A01 2.9inch e-Paper"
+CONFIG_HOMEHUB_C3_EPD29_PANEL_GDEH029A1=y

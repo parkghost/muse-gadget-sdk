@@ -22,6 +22,12 @@
 #   ideaspark  ideaspark ESP32 with a 1.9 inch ST7789 display
 #   c3-oled-042
 #              ESP32-C3 with a 0.42 inch 72x40 OLED status screen
+#   c3-supermini-gdew029t5d
+#              Nologo ESP32-C3 Super Mini Plus with a 2.9 inch GDEW029T5D e-paper (v1 wiring)
+#   c3-supermini-gdew029t5d-gray4
+#              The same panel in 4-level gray mode (UC8151D register LUTs)
+#   c3-supermini-gdeh029a1
+#              Nologo ESP32-C3 Super Mini Plus with a 2.9 inch GDEH029A1 e-paper (SSD1608, v1 wiring)
 #   m5stack-corematrix
 #              M5Stack CoreMatrix (ESP32-C61) with a 16x16 LED matrix status
 #   esp32-2432s028
@@ -100,10 +106,15 @@ case "$BOARD" in
     # CH340 bridge. The SenseCAP Indicator's RP2040 shows up as a usbmodem, not here.
     PORTS="/dev/cu.usbserial-* /dev/cu.wchusbserial* /dev/ttyUSB*"
     ;;
-  c3-oled-042)
+  c3-oled-042|c3-supermini-gdew029t5d)
     TARGET=esp32c3
     DEFAULTS="$DEFAULTS;devices/sdkconfig.$BOARD"
     # The C3's own USB-Serial-JTAG (no UART bridge on this board).
+    PORTS="/dev/cu.usbmodem* /dev/ttyACM*"
+    ;;
+  c3-supermini-gdew029t5d-gray4|c3-supermini-gdeh029a1)
+    TARGET=esp32c3
+    DEFAULTS="$DEFAULTS;devices/sdkconfig.c3-supermini-gdew029t5d;devices/sdkconfig.$BOARD"
     PORTS="/dev/cu.usbmodem* /dev/ttyACM*"
     ;;
   m5stack-corematrix)
