@@ -1198,6 +1198,29 @@ menu "ESP32 Device SDK"
             Manufacturing provisions the pairing key in KEY2 before Secure Boot
             locks read protection. No shared software attestation key is used.
 
+config HOMEHUB_SYSLOG
+    bool "Forward ESP logs over UDP syslog"
+    default n
+    help
+        Send ESP_LOG output to a UDP syslog server via log_tee without
+        blocking logging tasks.
+
+config HOMEHUB_SYSLOG_HOST
+    string "Syslog server IPv4 address"
+    depends on HOMEHUB_SYSLOG
+    default ""
+
+config HOMEHUB_SYSLOG_PORT
+    int "Syslog server UDP port"
+    depends on HOMEHUB_SYSLOG
+    range 1 65535
+    default 514
+
+config HOMEHUB_SYSLOG_HOSTNAME
+    string "Syslog hostname"
+    depends on HOMEHUB_SYSLOG
+    default "muse-gadget"
+
 config MUSE_GADGET_TEST_BUILD
     bool "A test build: release-only owner and press gates are off"
     default n

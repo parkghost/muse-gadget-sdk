@@ -65,3 +65,9 @@ CONFIG_MUSE_AZURE_TTS_VOICE="zh-TW-HsiaoChenNeural"
 # No home-network tunnel: the VM gets no route into the owner's LAN through
 # this speaker. The control session, voice and setup work as before.
 CONFIG_HOMEHUB_TUNNEL=n
+
+# Forward logs to the home syslog server (matches esphome/common/syslog.yaml).
+CONFIG_HOMEHUB_SYSLOG=y
+CONFIG_HOMEHUB_SYSLOG_HOST="192.168.10.34"
+CONFIG_HOMEHUB_SYSLOG_PORT=5514
+CONFIG_HOMEHUB_SYSLOG_HOSTNAME="muse-voice-pe"
