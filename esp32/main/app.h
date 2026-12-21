@@ -173,6 +173,8 @@ bool app_vm_credentials(const char *want_vm, char *vm_id, size_t id_cap,
 // Test rigs (pair_confirm_console.c): the setup button's short-press pairing confirm, pressed now. "confirmed", or
 // why nothing was.
 const char *app_console_pair_confirm(void);
+// Queue the same setup/Wi-Fi reset as a 5 s button hold (keeps the SDK token).
+void app_console_setup_reset(void);
 #endif
 
 #ifdef __cplusplus

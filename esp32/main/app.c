@@ -5807,6 +5807,11 @@ const char *app_console_pair_confirm(void) {
     ESP_LOGI(TAG, "console pair.confirm confirmed active pairing session");
     return "confirmed";
 }
+
+void app_console_setup_reset(void) {
+    atomic_store_explicit(&s_setup_reset_pending, true, memory_order_release);
+    ESP_LOGI(TAG, "console setup.reset queued setup/Wi-Fi reset");
+}
 #endif
 
 #if !CONFIG_MUSE_ENABLED && CONFIG_MUSE_GADGET_BLE_AUDIO
