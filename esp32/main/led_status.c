@@ -1743,6 +1743,9 @@ static bool bench_cue_yields(led_state_t state) {
 
 static void led_task(void *arg) {
     stack_monitor_t stack = STACK_MONITOR_INIT;
+#if CONFIG_HOMEHUB_LED_BACKEND_VOICE_RING
+    int64_t ws_disc_since = 0;
+#endif
     while (1) {
         stack_monitor_poll(&stack);
         char title[sizeof(s_title)];
@@ -1757,6 +1760,11 @@ static void led_task(void *arg) {
         bool prompting = muse_local_press_prompting();
         if (prompting) state = LED_STATE_PAIRING_CONFIRM_REQUIRED;
         cue_take(setup, prompting);
+#if CONFIG_HOMEHUB_LED_BACKEND_VOICE_RING
+        if (state != LED_STATE_WS_DISCONNECTED) {
+            ws_disc_since = 0;
+        }
+#endif
         bool title_dirty = s_title_dirty;
         if (title_dirty) memcpy(title, s_title, sizeof(title));
         s_title_dirty = false;
@@ -1836,6 +1844,16 @@ static void led_task(void *arg) {
                 blink(COLOR_YELLOW, 150, 150);
                 break;
             case LED_STATE_WS_DISCONNECTED:
+#if CONFIG_HOMEHUB_LED_BACKEND_VOICE_RING
+                if (ws_disc_since == 0) {
+                    ws_disc_since = esp_timer_get_time();
+                }
+                if (esp_timer_get_time() - ws_disc_since < 30 * 1000000LL) {
+                    led_hw_set_color(connected_dark());
+                    led_wait(200);
+                    break;
+                }
+#endif
                 blink(COLOR_YELLOW, 500, 500);
                 break;
             case LED_STATE_UNPAIRED:
