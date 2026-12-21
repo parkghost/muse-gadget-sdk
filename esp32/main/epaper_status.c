@@ -96,7 +96,7 @@ static inline void dither_frame(const uint8_t *gray, uint8_t *bits, int w, int h
     }
 }
 
-static void __attribute__((unused)) dither_gray4(const uint8_t *gray, uint8_t *codes, int w, int h, int16_t *err) {
+static void dither_gray4(const uint8_t *gray, uint8_t *codes, int w, int h, int16_t *err) {
     int16_t *cur = err, *next = err + w + 2;
     memset(err, 0, 2 * (size_t)(w + 2) * sizeof(*err));
     for (int y = 0; y < h; y++) {
@@ -360,11 +360,36 @@ static inline uint8_t gray4_bayer(uint8_t luma, int x, int y) {
 }
 static inline bool epd_canvas_ensure(void) { return true; }
 static inline void epd_canvas_release(void) {}
+// When image data arrives on a non-PSRAM 1-bpp/gray4 panel, try to allocate
+// the 8-bit canvas temporarily so we can run true Floyd-Steinberg dithering;
+// fall back to zero-RAM 4x4 Bayer if heap is too fragmented.
+static bool s_image_fs;
+static bool epd_image_canvas_try_alloc(void) {
+    if (!s_canvas) s_canvas = heap_caps_malloc(s_canvas_bytes, EPD_BUF_CAPS);
+    if (!s_err) s_err = heap_caps_malloc(2 * (size_t)(EPD_W + 2) * sizeof(int16_t), MALLOC_CAP_INTERNAL);
+    if (s_canvas && s_err) return true;
+    free(s_canvas);
+    s_canvas = NULL;
+    free(s_err);
+    s_err = NULL;
+    return false;
+}
+static void epd_image_canvas_free(void) {
+    if (s_canvas) {
+        free(s_canvas);
+        s_canvas = NULL;
+    }
+    if (s_err) {
+        free(s_err);
+        s_err = NULL;
+    }
+    s_image_fs = false;
+}
 #endif
 
 static void epd_dither(void) {
 #if EPD_DIRECT_MONO
-    return;
+    if (!s_image_fs) return;
 #endif
     if (EPD_COLOR) {
         dither_color((const uint16_t *)s_canvas, s_frame, EPD_W, EPD_H, s_err, s_panel->bits_per_pixel,
@@ -545,7 +570,11 @@ static void epd_task(void *arg) {
         if (prompt && s_image_mode) {
             s_image_mode = false;   // the setup prompt takes the panel from the image (its card still there if the
             s_image_dirty = false;  // image never refreshed: draw_done)
+#if EPD_DIRECT_MONO
+            epd_image_canvas_free();
+#else
             epd_canvas_release();
+#endif
         }
         bool redraw = !s_image_mode && (!s_status_drawn || label != s_drawn_label
                                         || bench != s_drawn_bench || strcmp(title, s_drawn_title) != 0);
@@ -782,10 +811,18 @@ bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels) {
         }
         s_image_mode = true;   // staged: the panel shows the status until the image's refresh (draw_done)
 #if EPD_DIRECT_MONO
-        if (s_panel->update_gray4)
+        s_image_fs = epd_image_canvas_try_alloc();
+        if (s_image_fs) {
+            memset(s_canvas, 255, s_canvas_bytes);
+            ESP_LOGI(TAG, "e-paper image using temporary Floyd-Steinberg canvas (%u B)",
+                     (unsigned)s_canvas_bytes);
+        } else if (s_panel->update_gray4) {
             memset(s_gray4_frame, 0xFF, (size_t)EPD_W * EPD_H / 4);
-        else
+            ESP_LOGW(TAG, "e-paper image falling back to 4x4 Bayer dithering");
+        } else {
             memset(s_frame, 0xFF, EPD_FRAME_BYTES);
+            ESP_LOGW(TAG, "e-paper image falling back to 4x4 Bayer dithering");
+        }
 #else
         memset(s_canvas, 255, s_canvas_bytes);
 #endif
@@ -802,7 +839,12 @@ bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels) {
     for (int r = 0; r < h; r++) {
 #if EPD_DIRECT_MONO
         int py = y + r;
-        if (s_panel->update_gray4) {
+        if (s_image_fs) {
+            uint8_t *line = s_canvas + (size_t)py * EPD_W + x;
+            for (int i = 0; i < w; i++, src += 2) {
+                line[i] = luma565(rgb565_from_be(src));
+            }
+        } else if (s_panel->update_gray4) {
             for (int i = 0; i < w; i++, src += 2) {
                 int px = x + i;
                 gray4_frame_set(px, py, gray4_bayer(luma565(rgb565_from_be(src)), px, py));
@@ -846,7 +888,15 @@ static bool draw_done(int gray_levels) {
         if (gray_levels == 4) {
             dither_gray4_planes(s_canvas, s_gray4_old, s_frame, EPD_W, EPD_H, s_err);
         } else if (gray_levels == 0) {
-#if !EPD_DIRECT_MONO
+#if EPD_DIRECT_MONO
+            if (s_image_fs) {
+                if (s_panel->update_gray4)
+                    dither_gray4(s_canvas, s_gray4_frame, EPD_W, EPD_H, s_err);
+                else
+                    epd_dither();
+                epd_image_canvas_free();
+            }
+#else
             if (s_panel->update_gray4)
                 dither_gray4(s_canvas, s_gray4_frame, EPD_W, EPD_H, s_err);
             else
