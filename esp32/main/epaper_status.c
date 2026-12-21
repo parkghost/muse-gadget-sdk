@@ -96,6 +96,7 @@ static inline void dither_frame(const uint8_t *gray, uint8_t *bits, int w, int h
     }
 }
 
+#if CONFIG_SPIRAM
 static void dither_gray4(const uint8_t *gray, uint8_t *codes, int w, int h, int16_t *err) {
     int16_t *cur = err, *next = err + w + 2;
     memset(err, 0, 2 * (size_t)(w + 2) * sizeof(*err));
@@ -123,6 +124,7 @@ static void dither_gray4(const uint8_t *gray, uint8_t *codes, int w, int h, int1
         next = t;
     }
 }
+#endif
 
 // The Spectra 6 inks: the controller's 4-bit code and exact RGB primaries.
 // Black and white come first and win ties; 2-bit panels use the first four.
@@ -360,19 +362,98 @@ static inline uint8_t gray4_bayer(uint8_t luma, int x, int y) {
 }
 static inline bool epd_canvas_ensure(void) { return true; }
 static inline void epd_canvas_release(void) {}
-// When image data arrives on a non-PSRAM 1-bpp/gray4 panel, try to allocate
-// the 8-bit canvas temporarily so we can run true Floyd-Steinberg dithering;
-// fall back to zero-RAM 4x4 Bayer if heap is too fragmented.
+// On non-PSRAM 1-bpp/gray4 panels, allocate a temporary 16-row grayscale band
+// (296x16 = 4.7 KB instead of a 38 KB full canvas) and run streaming
+// Floyd-Steinberg dithering top-to-bottom as JPEG MCUs / raw rows arrive.
+// Keep at least 40 KB total and a 20 KB contiguous block of internal RAM free
+// for Wi-Fi/TLS/decoder buffers, falling back to zero-RAM 4x4 Bayer otherwise.
+#define EPD_FS_BAND_ROWS       16
+#define EPD_FS_BAND_BYTES      ((size_t)EPD_W * EPD_FS_BAND_ROWS)
+#define EPD_FS_RESERVE_BYTES   (40 * 1024)
+#define EPD_FS_MIN_BLOCK_BYTES (20 * 1024)
 static bool s_image_fs;
+static int s_fs_band_y0;
+static int s_fs_band_end;
 static bool epd_image_canvas_try_alloc(void) {
-    if (!s_canvas) s_canvas = heap_caps_malloc(s_canvas_bytes, EPD_BUF_CAPS);
-    if (!s_err) s_err = heap_caps_malloc(2 * (size_t)(EPD_W + 2) * sizeof(int16_t), MALLOC_CAP_INTERNAL);
-    if (s_canvas && s_err) return true;
+    const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    const size_t err_bytes = 2 * (size_t)(EPD_W + 2) * sizeof(int16_t);
+    const size_t free_bytes = heap_caps_get_free_size(caps);
+    if (free_bytes < EPD_FS_BAND_BYTES + err_bytes + EPD_FS_RESERVE_BYTES) {
+        ESP_LOGW(TAG, "e-paper image reserving internal RAM (free=%u B), using 4x4 Bayer dithering",
+                 (unsigned)free_bytes);
+        return false;
+    }
+    if (!s_canvas) s_canvas = heap_caps_malloc(EPD_FS_BAND_BYTES, EPD_BUF_CAPS);
+    if (!s_err) s_err = heap_caps_malloc(err_bytes, caps);
+    if (s_canvas && s_err) {
+        const size_t largest = heap_caps_get_largest_free_block(caps);
+        if (largest >= EPD_FS_MIN_BLOCK_BYTES) {
+            s_fs_band_y0 = 0;
+            s_fs_band_end = 0;
+            memset(s_err, 0, err_bytes);
+            return true;
+        }
+        ESP_LOGW(TAG, "e-paper image heap too fragmented (largest=%u B), using 4x4 Bayer dithering",
+                 (unsigned)largest);
+    } else {
+        ESP_LOGW(TAG, "e-paper image band alloc failed, using 4x4 Bayer dithering");
+    }
     free(s_canvas);
     s_canvas = NULL;
     free(s_err);
     s_err = NULL;
     return false;
+}
+static void epd_fs_band_flush(void) {
+    if (!s_image_fs || !s_canvas || !s_err || s_fs_band_end <= s_fs_band_y0) return;
+    int16_t *cur = s_err;
+    int16_t *next = s_err + EPD_W + 2;
+    const size_t row_err_bytes = (size_t)(EPD_W + 2) * sizeof(int16_t);
+    for (int y = s_fs_band_y0; y < s_fs_band_end; y++) {
+        const uint8_t *gray = s_canvas + (size_t)(y - s_fs_band_y0) * EPD_W;
+        memset(next, 0, row_err_bytes);
+        if (s_panel->update_gray4) {
+            uint8_t *dst = s_gray4_frame + (size_t)y * (EPD_W / 4);
+            for (int x = 0; x < EPD_W; x += 4) {
+                uint8_t byte = 0;
+                for (int k = 0; k < 4; k++) {
+                    int i = x + k;
+                    int v = gray[i] + cur[i + 1];
+                    int level = (v + 42) / 85;
+                    if (level < 0) level = 0;
+                    if (level > 3) level = 3;
+                    int e = v - level * 85;
+                    cur[i + 2] += (int16_t)(e * 7 / 16);
+                    next[i] += (int16_t)(e * 3 / 16);
+                    next[i + 1] += (int16_t)(e * 5 / 16);
+                    next[i + 2] += (int16_t)(e / 16);
+                    byte = (uint8_t)(byte << 2 | level);
+                }
+                dst[x / 4] = byte;
+            }
+        } else {
+            uint8_t *dst = s_frame + (size_t)y * (EPD_W / 8);
+            for (int x = 0; x < EPD_W; x += 8) {
+                uint8_t byte = 0;
+                for (int k = 0; k < 8; k++) {
+                    int i = x + k;
+                    int v = gray[i] + cur[i + 1];
+                    int white = v >= 128;
+                    int e = v - (white ? 255 : 0);
+                    cur[i + 2] += (int16_t)(e * 7 / 16);
+                    next[i] += (int16_t)(e * 3 / 16);
+                    next[i + 1] += (int16_t)(e * 5 / 16);
+                    next[i + 2] += (int16_t)(e / 16);
+                    byte = (uint8_t)(byte << 1 | white);
+                }
+                dst[x / 8] = byte;
+            }
+        }
+        // Carry the next row's error into s_err[0] across band boundaries.
+        memcpy(cur, next, row_err_bytes);
+    }
+    memset(s_canvas, 255, EPD_FS_BAND_BYTES);
+    s_fs_band_end = s_fs_band_y0;
 }
 static void epd_image_canvas_free(void) {
     if (s_canvas) {
@@ -384,6 +465,14 @@ static void epd_image_canvas_free(void) {
         s_err = NULL;
     }
     s_image_fs = false;
+    s_fs_band_y0 = 0;
+    s_fs_band_end = 0;
+}
+static void epd_gray4_frame_free(void) {
+    if (s_gray4_frame) {
+        free(s_gray4_frame);
+        s_gray4_frame = NULL;
+    }
 }
 #endif
 
@@ -572,10 +661,18 @@ static void epd_task(void *arg) {
             s_image_dirty = false;  // image never refreshed: draw_done)
 #if EPD_DIRECT_MONO
             epd_image_canvas_free();
+            epd_gray4_frame_free();
 #else
             epd_canvas_release();
 #endif
         }
+#if EPD_DIRECT_MONO
+        else if (!s_image_mode) {
+            // Reclaim s_gray4_frame safely under s_panel_lock if show_animation
+            // interrupted an image download before draw_done() ran.
+            epd_gray4_frame_free();
+        }
+#endif
         bool redraw = !s_image_mode && (!s_status_drawn || label != s_drawn_label
                                         || bench != s_drawn_bench || strcmp(title, s_drawn_title) != 0);
         bool full = !s_status_drawn || s_fast_refreshes >= FULL_REFRESH_EVERY;
@@ -647,9 +744,11 @@ bool led_status_init(void) {
     s_canvas = heap_caps_malloc(s_canvas_bytes, EPD_BUF_CAPS);
 #endif
     s_frame = heap_caps_malloc(EPD_FRAME_BYTES, EPD_BUF_CAPS);
+#if !EPD_DIRECT_MONO
     if (s_panel->update_gray4) {
         s_gray4_frame = heap_caps_malloc((size_t)EPD_W * EPD_H / 4, EPD_BUF_CAPS);
     }
+#endif
     if (s_panel->update_gray4_planes) {
         s_gray4_old = heap_caps_malloc(EPD_FRAME_BYTES, EPD_BUF_CAPS);
     }
@@ -678,7 +777,9 @@ bool led_status_init(void) {
     ok = ok && s_canvas;
 #endif
     if (!EPD_COLOR) ok = ok && s_shown;
+#if !EPD_DIRECT_MONO
     if (s_panel->update_gray4) ok = ok && s_gray4_frame;
+#endif
     if (s_panel->update_gray4_planes) ok = ok && s_gray4_old;
     if (!ok) {
         ESP_LOGE(TAG, "e-paper buffer alloc failed");
@@ -809,25 +910,37 @@ bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels) {
             ESP_LOGE(TAG, "e-paper canvas alloc failed");
             return false;
         }
+#if !EPD_DIRECT_MONO
         s_image_mode = true;   // staged: the panel shows the status until the image's refresh (draw_done)
-#if EPD_DIRECT_MONO
-        s_image_fs = epd_image_canvas_try_alloc();
-        if (s_image_fs) {
-            memset(s_canvas, 255, s_canvas_bytes);
-            ESP_LOGI(TAG, "e-paper image using temporary Floyd-Steinberg canvas (%u B)",
-                     (unsigned)s_canvas_bytes);
-        } else if (s_panel->update_gray4) {
-            memset(s_gray4_frame, 0xFF, (size_t)EPD_W * EPD_H / 4);
-            ESP_LOGW(TAG, "e-paper image falling back to 4x4 Bayer dithering");
-        } else {
-            memset(s_frame, 0xFF, EPD_FRAME_BYTES);
-            ESP_LOGW(TAG, "e-paper image falling back to 4x4 Bayer dithering");
-        }
-#else
         memset(s_canvas, 255, s_canvas_bytes);
 #endif
     }
-#if !EPD_DIRECT_MONO
+#if EPD_DIRECT_MONO
+    if (!s_image_dirty) {
+        if (s_panel->update_gray4 && !s_gray4_frame) {
+            s_gray4_frame = heap_caps_malloc((size_t)EPD_W * EPD_H / 4, EPD_BUF_CAPS);
+            if (!s_gray4_frame) {
+                xSemaphoreGive(s_lock);
+                ESP_LOGE(TAG, "e-paper gray4 frame alloc failed");
+                return false;
+            }
+        }
+        s_image_mode = true;   // staged: the panel shows the status until the image's refresh (draw_done)
+        s_image_fs = epd_image_canvas_try_alloc();
+        if (s_image_fs) {
+            memset(s_canvas, 255, EPD_FS_BAND_BYTES);
+            ESP_LOGI(TAG, "e-paper image using temporary 16-row Floyd-Steinberg band (%u B)",
+                     (unsigned)EPD_FS_BAND_BYTES);
+        } else if (s_panel->update_gray4) {
+            memset(s_gray4_frame, 0xFF, (size_t)EPD_W * EPD_H / 4);
+        } else {
+            memset(s_frame, 0xFF, EPD_FRAME_BYTES);
+        }
+    } else if (s_panel->update_gray4 && !s_gray4_frame) {
+        xSemaphoreGive(s_lock);
+        return false;
+    }
+#else
     else if (!s_canvas) {
         xSemaphoreGive(s_lock);
         return false;
@@ -840,9 +953,31 @@ bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels) {
 #if EPD_DIRECT_MONO
         int py = y + r;
         if (s_image_fs) {
-            uint8_t *line = s_canvas + (size_t)py * EPD_W + x;
-            for (int i = 0; i < w; i++, src += 2) {
-                line[i] = luma565(rgb565_from_be(src));
+            if (py < s_fs_band_y0) {
+                // Out-of-order backwards write: fall back to 4x4 Bayer for this row.
+                if (s_panel->update_gray4) {
+                    for (int i = 0; i < w; i++, src += 2) {
+                        int px = x + i;
+                        gray4_frame_set(px, py, gray4_bayer(luma565(rgb565_from_be(src)), px, py));
+                    }
+                } else {
+                    for (int i = 0; i < w; i++, src += 2) {
+                        int px = x + i;
+                        uint8_t v = luma565(rgb565_from_be(src));
+                        mono_frame_set(px, py, v >= s_bayer4[py & 3][px & 3]);
+                    }
+                }
+            } else {
+                while (py >= s_fs_band_y0 + EPD_FS_BAND_ROWS) {
+                    epd_fs_band_flush();
+                    s_fs_band_y0 += EPD_FS_BAND_ROWS;
+                    s_fs_band_end = s_fs_band_y0;
+                }
+                uint8_t *line = s_canvas + (size_t)(py - s_fs_band_y0) * EPD_W + x;
+                for (int i = 0; i < w; i++, src += 2) {
+                    line[i] = luma565(rgb565_from_be(src));
+                }
+                if (py + 1 > s_fs_band_end) s_fs_band_end = py + 1;
             }
         } else if (s_panel->update_gray4) {
             for (int i = 0; i < w; i++, src += 2) {
@@ -890,10 +1025,7 @@ static bool draw_done(int gray_levels) {
         } else if (gray_levels == 0) {
 #if EPD_DIRECT_MONO
             if (s_image_fs) {
-                if (s_panel->update_gray4)
-                    dither_gray4(s_canvas, s_gray4_frame, EPD_W, EPD_H, s_err);
-                else
-                    epd_dither();
+                epd_fs_band_flush();
                 epd_image_canvas_free();
             }
 #else
@@ -923,7 +1055,11 @@ static bool draw_done(int gray_levels) {
             memcpy(s_shown, s_frame, EPD_FRAME_BYTES);
         }
         xSemaphoreTake(s_lock, portMAX_DELAY);
+#if EPD_DIRECT_MONO
+        if (!s_image_dirty) epd_gray4_frame_free();
+#else
         if (!s_image_dirty) epd_canvas_release();
+#endif
         xSemaphoreGive(s_lock);
     }
     xSemaphoreGive(s_panel_lock);
@@ -996,6 +1132,12 @@ void led_status_show_animation(void) {
     bool was_image = s_image_mode;
     s_image_mode = false;
     s_image_dirty = false;
+#if EPD_DIRECT_MONO
+    // Clear s_image_fs and free the temporary canvas immediately so a status
+    // redraw doesn't overwrite s_frame with stale image pixels. s_gray4_frame
+    // is reclaimed in epd_task under s_panel_lock to avoid UAF during refresh.
+    epd_image_canvas_free();
+#endif
 #if CONFIG_HOMEHUB_DAILY_WAKE
     dw_draw_replaced(&s_draw);
     s_shown_for_wake = 0;   // a refresh already done, not yet taken, no longer shows either
