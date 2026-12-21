@@ -1745,6 +1745,8 @@ static void led_task(void *arg) {
     stack_monitor_t stack = STACK_MONITOR_INIT;
 #if CONFIG_HOMEHUB_LED_BACKEND_VOICE_RING
     int64_t ws_disc_since = 0;
+    bool ws_disc_shown = false;
+    bool ever_connected = false;
 #endif
     while (1) {
         stack_monitor_poll(&stack);
@@ -1761,8 +1763,17 @@ static void led_task(void *arg) {
         if (prompting) state = LED_STATE_PAIRING_CONFIRM_REQUIRED;
         cue_take(setup, prompting);
 #if CONFIG_HOMEHUB_LED_BACKEND_VOICE_RING
-        if (state != LED_STATE_WS_DISCONNECTED) {
+        if (state == LED_STATE_WS_CONNECTED) {
+            if (ever_connected && ws_disc_since != 0 && !ws_disc_shown) {
+                /* Silent reconnect within grace period: skip the green flash too. */
+                s_connected_frames = (RING_CONNECTED_MS + 199) / 200;
+            }
+            ever_connected = true;
             ws_disc_since = 0;
+            ws_disc_shown = false;
+        } else if (state != LED_STATE_WS_DISCONNECTED) {
+            ws_disc_since = 0;
+            ws_disc_shown = false;
         }
 #endif
         bool title_dirty = s_title_dirty;
@@ -1853,6 +1864,7 @@ static void led_task(void *arg) {
                     led_wait(200);
                     break;
                 }
+                ws_disc_shown = true;
 #endif
                 blink(COLOR_YELLOW, 500, 500);
                 break;
