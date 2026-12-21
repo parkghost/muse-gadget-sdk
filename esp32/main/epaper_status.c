@@ -96,7 +96,7 @@ static inline void dither_frame(const uint8_t *gray, uint8_t *bits, int w, int h
     }
 }
 
-static void dither_gray4(const uint8_t *gray, uint8_t *codes, int w, int h, int16_t *err) {
+static void __attribute__((unused)) dither_gray4(const uint8_t *gray, uint8_t *codes, int w, int h, int16_t *err) {
     int16_t *cur = err, *next = err + w + 2;
     memset(err, 0, 2 * (size_t)(w + 2) * sizeof(*err));
     for (int y = 0; y < h; y++) {
@@ -323,7 +323,49 @@ static bool s_drawn_bench;
 static char s_title[48];
 static TaskHandle_t s_task;
 
+#if CONFIG_SPIRAM
+#define EPD_BUF_CAPS MALLOC_CAP_SPIRAM
+#define EPD_DIRECT_MONO 0
+static inline bool epd_canvas_ensure(void) { return s_canvas != NULL; }
+static inline void epd_canvas_release(void) {}
+#else
+#define EPD_BUF_CAPS MALLOC_CAP_DEFAULT
+#define EPD_DIRECT_MONO 1
+// 4x4 Bayer ordered dither thresholds (0..255) for zero-RAM 1-bpp rendering
+// when PSRAM is unavailable (e.g. ESP32-C3 with fragmented heap under TLS).
+static const uint8_t s_bayer4[4][4] = {
+    {  8, 136,  40, 168},
+    {200,  72, 232, 104},
+    { 56, 184,  24, 152},
+    {248, 120, 216,  88},
+};
+static inline void mono_frame_set(int x, int y, bool white) {
+    uint8_t *byte = &s_frame[(size_t)y * (EPD_W / 8) + (x >> 3)];
+    uint8_t mask = (uint8_t)(0x80u >> (x & 7));
+    if (white) *byte |= mask;
+    else *byte &= (uint8_t)~mask;
+}
+static inline void gray4_frame_set(int x, int y, uint8_t level) {
+    uint8_t *byte = &s_gray4_frame[(size_t)y * (EPD_W / 4) + (x >> 2)];
+    int shift = 6 - 2 * (x & 3);
+    *byte = (uint8_t)((*byte & ~(0x03u << shift)) | ((level & 0x03u) << shift));
+}
+static inline uint8_t gray4_bayer(uint8_t luma, int x, int y) {
+    // 3 intervals of 85 spanning 0..255 with 4x4 Bayer ordered dithering.
+    int scaled = luma * 3;
+    int level = scaled / 255;
+    int rem = scaled % 255;
+    if (level < 3 && rem > s_bayer4[y & 3][x & 3]) level++;
+    return (uint8_t)level;
+}
+static inline bool epd_canvas_ensure(void) { return true; }
+static inline void epd_canvas_release(void) {}
+#endif
+
 static void epd_dither(void) {
+#if EPD_DIRECT_MONO
+    return;
+#endif
     if (EPD_COLOR) {
         dither_color((const uint16_t *)s_canvas, s_frame, EPD_W, EPD_H, s_err, s_panel->bits_per_pixel,
                      s_panel->ink_mask);
@@ -377,6 +419,7 @@ static void draw_text(const char *text, int y, int max_scale) {
     int x0 = (EPD_W - (n * adv * scale - scale)) / 2;
     y += (max_scale - scale) * PIXEL_FONT_HEIGHT / 2;
     int pixel_bytes = EPD_COLOR ? 2 : 1;
+    (void)pixel_bytes;
     for (int i = 0; i < n; i++) {
         unsigned char ch = (unsigned char)text[i];
         if (ch < PIXEL_FONT_FIRST || ch > PIXEL_FONT_LAST) ch = '?';
@@ -385,10 +428,18 @@ static void draw_text(const char *text, int y, int max_scale) {
             for (int gy = 0; gy < PIXEL_FONT_HEIGHT; gy++) {
                 if (!(glyph[gx] >> gy & 1)) continue;
                 int px = x0 + (i * adv + gx) * scale, py = y + gy * scale;
+#if EPD_DIRECT_MONO
+                for (int r = 0; r < scale; r++) {
+                    for (int c = 0; c < scale; c++) {
+                        mono_frame_set(px + c, py + r, false);
+                    }
+                }
+#else
                 for (int r = 0; r < scale; r++) {
                     memset(s_canvas + ((size_t)(py + r) * EPD_W + px) * pixel_bytes,
                            0, scale * pixel_bytes);
                 }
+#endif
             }
         }
     }
@@ -400,8 +451,24 @@ static void draw_character(void) {
     int anim_x = (EPD_W - anim_w) / 2;
     int anim_y = s_panel->anim_y;
     int pixel_bytes = EPD_COLOR ? 2 : 1;
+    (void)pixel_bytes;
     const uint8_t *cells = happy_anim_frames[0];
     for (int cy = 0; cy < HAPPY_ANIM_HEIGHT; cy++) {
+#if EPD_DIRECT_MONO
+        for (int cx = 0; cx < HAPPY_ANIM_WIDTH; cx++) {
+            uint8_t c = cells[cy * HAPPY_ANIM_WIDTH + cx];
+            uint16_t be = happy_anim_palette[c];
+            uint16_t px = (uint16_t)(be >> 8 | be << 8);
+            uint8_t v = c == 0 ? 255 : luma565(px);
+            for (int ry = 0; ry < anim_scale; ry++) {
+                int y = anim_y + cy * anim_scale + ry;
+                for (int rx = 0; rx < anim_scale; rx++) {
+                    int x = anim_x + cx * anim_scale + rx;
+                    mono_frame_set(x, y, v >= s_bayer4[y & 3][x & 3]);
+                }
+            }
+        }
+#else
         uint8_t *line = s_canvas + (size_t)(anim_y + cy * anim_scale) * EPD_W * pixel_bytes
                         + anim_x * pixel_bytes;
         for (int cx = 0; cx < HAPPY_ANIM_WIDTH; cx++) {
@@ -422,6 +489,7 @@ static void draw_character(void) {
         for (int k = 1; k < anim_scale; k++) {
             memcpy(line + k * EPD_W * pixel_bytes, line, anim_w * pixel_bytes);
         }
+#endif
     }
 }
 
@@ -477,6 +545,7 @@ static void epd_task(void *arg) {
         if (prompt && s_image_mode) {
             s_image_mode = false;   // the setup prompt takes the panel from the image (its card still there if the
             s_image_dirty = false;  // image never refreshed: draw_done)
+            epd_canvas_release();
         }
         bool redraw = !s_image_mode && (!s_status_drawn || label != s_drawn_label
                                         || bench != s_drawn_bench || strcmp(title, s_drawn_title) != 0);
@@ -485,19 +554,29 @@ static void epd_task(void *arg) {
         // with a new title or mark too: the prompt takes a press again only once a refresh of its card is done.
         bool over_prompt = redraw && s_drawn_label == confirm;
         if (redraw) {
-            memset(s_canvas, 255, s_canvas_bytes);
-            // The title may sit in the character's blank top rows.
-            draw_character();
-            draw_text(title, s_panel->title_y, s_panel->title_max_scale);
-            char line[64];
-            snprintf(line, sizeof(line), "%s%s", bench ? "Bench - " : "", label);   // the "Bench" mark
-            draw_text(line, s_panel->status_y, s_panel->status_scale);
-            epd_dither();
-            s_status_drawn = true;
-            s_drawn_label = label;
-            s_drawn_bench = bench;
-            memcpy(s_drawn_title, title, sizeof(s_drawn_title));
-            s_refreshing = true;
+            if (!epd_canvas_ensure()) {
+                ESP_LOGE(TAG, "e-paper canvas alloc failed");
+                redraw = false;
+            } else {
+#if EPD_DIRECT_MONO
+                memset(s_frame, 0xFF, EPD_FRAME_BYTES);
+#else
+                memset(s_canvas, 255, s_canvas_bytes);
+#endif
+                // The title may sit in the character's blank top rows.
+                draw_character();
+                draw_text(title, s_panel->title_y, s_panel->title_max_scale);
+                char line[64];
+                snprintf(line, sizeof(line), "%s%s", bench ? "Bench - " : "", label);   // the "Bench" mark
+                draw_text(line, s_panel->status_y, s_panel->status_scale);
+                epd_dither();
+                epd_canvas_release();
+                s_status_drawn = true;
+                s_drawn_label = label;
+                s_drawn_bench = bench;
+                memcpy(s_drawn_title, title, sizeof(s_drawn_title));
+                s_refreshing = true;
+            }
         }
         xSemaphoreGive(s_lock);
         if (redraw) {
@@ -535,27 +614,40 @@ bool led_status_init(void) {
     s_panel = epd_panel_get();
     int pixel_bytes = EPD_COLOR ? 2 : 1;
     s_canvas_bytes = (size_t)EPD_W * EPD_H * pixel_bytes;
-    s_canvas = heap_caps_malloc(s_canvas_bytes, MALLOC_CAP_SPIRAM);
-    s_frame = heap_caps_malloc(EPD_FRAME_BYTES, MALLOC_CAP_SPIRAM);
+#if CONFIG_SPIRAM
+    s_canvas = heap_caps_malloc(s_canvas_bytes, EPD_BUF_CAPS);
+#endif
+    s_frame = heap_caps_malloc(EPD_FRAME_BYTES, EPD_BUF_CAPS);
     if (s_panel->update_gray4) {
-        s_gray4_frame = heap_caps_malloc((size_t)EPD_W * EPD_H / 4, MALLOC_CAP_SPIRAM);
+        s_gray4_frame = heap_caps_malloc((size_t)EPD_W * EPD_H / 4, EPD_BUF_CAPS);
     }
     if (s_panel->update_gray4_planes) {
-        s_gray4_old = heap_caps_malloc(EPD_FRAME_BYTES, MALLOC_CAP_SPIRAM);
+        s_gray4_old = heap_caps_malloc(EPD_FRAME_BYTES, EPD_BUF_CAPS);
     }
     size_t err_values;
     if (EPD_COLOR) {
         s_shown = NULL;
         err_values = 6 * (EPD_W + 2);
     } else {
-        s_shown = heap_caps_calloc(1, EPD_FRAME_BYTES, MALLOC_CAP_SPIRAM);
+        s_shown = heap_caps_calloc(1, EPD_FRAME_BYTES, EPD_BUF_CAPS);
         err_values = 2 * (EPD_W + 2);
     }
+#if EPD_DIRECT_MONO
+    s_err = NULL;
+    (void)err_values;
+#else
     s_err = heap_caps_malloc(err_values * sizeof(int16_t), MALLOC_CAP_INTERNAL);
+#endif
     s_panel_lock = xSemaphoreCreateMutex();
     s_lock = xSemaphoreCreateMutex();
     s_mutex = xSemaphoreCreateMutex();
-    bool ok = s_canvas && s_frame && s_err && s_panel_lock && s_lock && s_mutex;
+    bool ok = s_frame && s_panel_lock && s_lock && s_mutex;
+#if !EPD_DIRECT_MONO
+    ok = ok && s_err;
+#endif
+#if CONFIG_SPIRAM
+    ok = ok && s_canvas;
+#endif
     if (!EPD_COLOR) ok = ok && s_shown;
     if (s_panel->update_gray4) ok = ok && s_gray4_frame;
     if (s_panel->update_gray4_planes) ok = ok && s_gray4_old;
@@ -680,15 +772,49 @@ bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels) {
     }
     const uint8_t *src = (const uint8_t *)pixels;
     int pixel_bytes = EPD_COLOR ? 2 : 1;
+    (void)pixel_bytes;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (!s_image_mode) {
+        if (!epd_canvas_ensure()) {
+            xSemaphoreGive(s_lock);
+            ESP_LOGE(TAG, "e-paper canvas alloc failed");
+            return false;
+        }
         s_image_mode = true;   // staged: the panel shows the status until the image's refresh (draw_done)
+#if EPD_DIRECT_MONO
+        if (s_panel->update_gray4)
+            memset(s_gray4_frame, 0xFF, (size_t)EPD_W * EPD_H / 4);
+        else
+            memset(s_frame, 0xFF, EPD_FRAME_BYTES);
+#else
         memset(s_canvas, 255, s_canvas_bytes);
+#endif
     }
+#if !EPD_DIRECT_MONO
+    else if (!s_canvas) {
+        xSemaphoreGive(s_lock);
+        return false;
+    }
+#endif
 #if CONFIG_HOMEHUB_DAILY_WAKE
     dw_draw_rows(&s_draw);
 #endif
     for (int r = 0; r < h; r++) {
+#if EPD_DIRECT_MONO
+        int py = y + r;
+        if (s_panel->update_gray4) {
+            for (int i = 0; i < w; i++, src += 2) {
+                int px = x + i;
+                gray4_frame_set(px, py, gray4_bayer(luma565(rgb565_from_be(src)), px, py));
+            }
+        } else {
+            for (int i = 0; i < w; i++, src += 2) {
+                int px = x + i;
+                uint8_t v = luma565(rgb565_from_be(src));
+                mono_frame_set(px, py, v >= s_bayer4[py & 3][px & 3]);
+            }
+        }
+#else
         uint8_t *line = s_canvas + ((size_t)(y + r) * EPD_W + x) * pixel_bytes;
         if (EPD_COLOR) {
             uint16_t *dst = (uint16_t *)line;
@@ -698,6 +824,7 @@ bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels) {
                 line[i] = luma565(rgb565_from_be(src));
             }
         }
+#endif
     }
     s_image_dirty = true;
     xSemaphoreGive(s_lock);
@@ -719,10 +846,12 @@ static bool draw_done(int gray_levels) {
         if (gray_levels == 4) {
             dither_gray4_planes(s_canvas, s_gray4_old, s_frame, EPD_W, EPD_H, s_err);
         } else if (gray_levels == 0) {
+#if !EPD_DIRECT_MONO
             if (s_panel->update_gray4)
                 dither_gray4(s_canvas, s_gray4_frame, EPD_W, EPD_H, s_err);
             else
                 epd_dither();
+#endif
         }
         image_over_prompt();   // its refresh starts now: the prompt's card, if it was there, goes
     }
@@ -743,6 +872,9 @@ static bool draw_done(int gray_levels) {
         if (gray_levels == 0 && err == ESP_OK && s_shown && !s_panel->update_gray4) {
             memcpy(s_shown, s_frame, EPD_FRAME_BYTES);
         }
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        if (!s_image_dirty) epd_canvas_release();
+        xSemaphoreGive(s_lock);
     }
     xSemaphoreGive(s_panel_lock);
 #if CONFIG_HOMEHUB_DAILY_WAKE

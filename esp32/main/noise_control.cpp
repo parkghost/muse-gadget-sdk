@@ -300,7 +300,11 @@ static int64_t s_register_sent_us = 0;
 static TaskHandle_t s_task = nullptr;
 static muse_task_slot_t s_task_slot;   // muse_stack.h: the session task, started again on each connect
 
+#if !CONFIG_SPIRAM
+#define NOISE_CTRL_STACK 8192
+#else
 #define NOISE_CTRL_STACK 12288
+#endif
 #if CONFIG_MUSE_ENABLED && CONFIG_SPIRAM && !CONFIG_MUSE_STACKS_IN_PSRAM
 // Muse's display and audio leave internal RAM fragmented by the time a session
 // starts, often without a 12 KB block for this stack. Hold one from boot and
