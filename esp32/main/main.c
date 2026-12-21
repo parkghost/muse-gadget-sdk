@@ -30,6 +30,7 @@
 #include "esp_psram.h"
 #endif
 #include "diagnostic_log.h"
+#include "syslog_log.h"
 #if CONFIG_HOMEHUB_ERROR_REPORT
 #include "error_report.h"
 #endif
@@ -113,6 +114,11 @@ void app_main(void) {
     if (!diagnostic_log_init()) {
         ESP_LOGW("link.main",
                  "support log capture disabled: no PSRAM or no memory");
+    }
+#endif
+#if CONFIG_HOMEHUB_SYSLOG
+    if (!syslog_log_init()) {
+        ESP_LOGW("link.main", "UDP syslog disabled or failed to start");
     }
 #endif
     if (!link_events_init()) {

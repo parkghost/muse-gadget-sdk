@@ -33,6 +33,7 @@ set(GADGET_SRCS
     "owner_data.c"
     "vm_api.c"
     "diagnostic_log.c"
+    "syslog_log.c"
     "link_events.c"
     "link_probe.c"
     "stack_monitor.c"
@@ -80,6 +81,7 @@ set(GADGET_REQUIRES
     network_proxy
     muse_restart
     log_tee   # the support log's lines (diagnostic_log.c)
+    esp_ringbuf
     secure_random
     esp_wifi
     esp_event
