@@ -49,6 +49,12 @@ bool pair_confirm_console_command(const char *line) {
         fflush(stdout);
         return true;
     }
+    if (!strcmp(line, "setup.reset")) {
+        app_console_setup_reset();
+        printf("@setup.reset ok\n");
+        fflush(stdout);
+        return true;
+    }
 #if CONFIG_HOMEHUB_PAIR_CONFIRM_CONSOLE
     if (!strcmp(line, "crash")) {
         // As the Muse console's crash word: a deliberate panic, so a rig runs the crash-report path (error_report.c)
