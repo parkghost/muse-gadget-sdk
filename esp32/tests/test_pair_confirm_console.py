@@ -167,6 +167,8 @@ static const char *app_console_pair_confirm(void) {
     int p = presses++;
     return p == 0 ? "not_confirmed" : p == 1 ? "confirmed" : "not_waiting";
 }
+static int resets;
+static void app_console_setup_reset(void) { resets++; }
 @COMMAND@
 @PENDING@
 #define CONFIRM_LINE_MAX 64
@@ -175,7 +177,13 @@ typedef struct { char buf[CONFIRM_LINE_MAX]; size_t len; bool overflow; } line_r
 static void line(line_reader_t *r, const char *text) { for (const char *c = text; *c; c++) feed(r, *c); }
 int main(int argc, char **argv) {
     line_reader_t r = {0};
-    (void)argv;
+    if (argc > 1 && !strcmp(argv[1], "reset")) {
+        line(&r, "setup.reset\n");
+        printf("resets %d\n", resets);
+        line(&r, ">setup.reset\n");
+        printf("resets %d\n", resets);
+        return 0;
+    }
     if (argc > 1) { line(&r, ">crash\n"); return 0; }
     pair_confirm_console_pending();
     line(&r, ">pair.confirm\r\n");
@@ -211,6 +219,12 @@ int main(int argc, char **argv) {
                          "not yet on show, then a confirm, then nothing waiting; bare, longer and overlong lines do nothing")
         self.assertIn("pair.confirm confirmed nothing (not_confirmed)", r.stderr, "the log says why")
         self.assertIn("pair.confirm confirmed nothing (not_waiting)", r.stderr, "the log says why")
+
+    def test_setup_reset_needs_the_prefix(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pair-confirm-") as folder:
+            r = subprocess.run([str(self.build(folder, test_rig=False)), "reset"], text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.splitlines(), ["resets 0", "@setup.reset ok", "resets 1"])
 
     def test_crash_panics(self) -> None:
         with tempfile.TemporaryDirectory(prefix="pair-confirm-") as folder:

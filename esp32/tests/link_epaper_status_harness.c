@@ -25,6 +25,7 @@
 
 // Both panels' code.
 #define EPD_COLOR 1
+#define CONFIG_SPIRAM 1   // dither_gray4() is for boards with PSRAM
 #include "epaper_pixels.inc"
 
 #define W 64

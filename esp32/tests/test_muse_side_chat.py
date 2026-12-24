@@ -56,7 +56,7 @@ def slices(source):
         between(source, '/* ---- Connect / disconnect ---- */', 'static void forget_vm(void)'),
         between(source, "/* Settings > Chat's side chat.", '#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS'),
         between(source, 'static void turn_reset_streams(void)', '/* Ends the turn once its reply is in'),
-        between(source, '/* Ends any turn in progress and starts a fresh one.', 'static void turn_begin(uint32_t gen)'),
+        between(source, 'static void turn_reset(uint32_t gen', '/* CMD_SPEAK'),
         between(source, 'static void turn_begin(uint32_t gen)', '/* Moves mic audio to the dictation'),
         between(source, 'static bool open_note(void)\n{', '\n}\n', keep_end=True),
         between(source, 'static void option_unsent(const char *why)', '#if CONFIG_MUSE_DICTATION_FIELD\n/* A dictation'),

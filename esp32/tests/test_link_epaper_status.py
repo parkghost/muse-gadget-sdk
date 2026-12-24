@@ -31,6 +31,8 @@ EPD_TASK_HARNESS = r"""
 #include <string.h>
 #include "led_status.h"
 #define CONFIG_HOMEHUB_BUTTON_LABEL "BOOT"
+static const char *TAG = "epaper";
+#define ESP_LOGE(tag, ...) ((void)(tag), (void)printf(__VA_ARGS__))
 typedef int esp_err_t;
 #define ESP_OK 0
 #define ESP_FAIL (-1)
@@ -118,6 +120,9 @@ static void dither_gray4(const uint8_t *c, uint8_t *f, int w, int h, int16_t *e)
 static void draw_character(void) {}
 static void draw_text(const char *t, int y, int scale) { (void)t; (void)y; (void)scale; }
 static void epd_dither(void) {}
+/* With PSRAM the canvas is always there. */
+static inline bool epd_canvas_ensure(void) { return true; }
+static inline void epd_canvas_release(void) {}
 static int s_fast_refreshes = FULL_REFRESH_EVERY;
 static bool s_image_mode, s_image_dirty, s_status_drawn, s_refreshing, s_bench, s_drawn_bench;
 static const char *s_drawn_label;
@@ -607,6 +612,9 @@ static uint8_t s_canvas[EPD_W * EPD_H * 2], s_frame[EPD_FRAME_BYTES], s_shown_fr
 static uint8_t s_gray4_old[EPD_FRAME_BYTES], s_gray4_frame[EPD_FRAME_BYTES], *s_shown = s_shown_frame;
 static int16_t s_err[2 * EPD_W];
 static void epd_dither(void) {}
+/* With PSRAM the canvas is always there. */
+static inline bool epd_canvas_ensure(void) { return true; }
+static inline void epd_canvas_release(void) {}
 static esp_err_t update(const uint8_t *frame, const uint8_t *prev, bool full) {
     (void)frame; (void)prev; (void)full;
     s_refreshes++;
