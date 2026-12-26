@@ -20,6 +20,12 @@
 //
 // Controller commands: ESPHome's epaper_spi Spectra E6 model
 // (github.com/esphome/esphome, esphome/components/epaper_spi).
+//
+// Also the Waveshare ESP32-S3-PhotoPainter, the same kind of panel on other
+// pins: mounted upside down, and powered by the board's PMIC
+// (photopainter_power.c). Pins, commands and the 180 degree turn from
+// Waveshare's code and schematics V1 and V2.0
+// (github.com/waveshareteam/ESP32-S3-PhotoPainter).
 
 #include "epd_panel.h"
 
@@ -32,14 +38,28 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#if CONFIG_HOMEHUB_LED_BACKEND_PHOTOPAINTER_SPECTRA6
+#include "photopainter_power.h"
+#endif
 
 static const char *TAG = "link.led";
 
 #define EPD_HOST        SPI2_HOST
+#if CONFIG_HOMEHUB_LED_BACKEND_PHOTOPAINTER_SPECTRA6
+#define EPD_NAME        "PhotoPainter Spectra 6"
+#define EPD_ROTATE_180  1
+#define EPD_PIN_SCLK    10
+#define EPD_PIN_MOSI    11
+#define EPD_PIN_CS      9
+#define EPD_PIN_DC      8
+#else
+#define EPD_NAME        "reTerminal E1002 Spectra 6"
+#define EPD_ROTATE_180  0
 #define EPD_PIN_SCLK    7
 #define EPD_PIN_MOSI    9
 #define EPD_PIN_CS      10
 #define EPD_PIN_DC      11
+#endif
 #define EPD_PIN_RST     12
 #define EPD_PIN_BUSY    13
 #define EPD_SPI_HZ      (10 * 1000 * 1000)
@@ -73,6 +93,27 @@ static esp_err_t epd_cmd(uint8_t cmd, const uint8_t *data, size_t len) {
     return err;
 }
 
+// Send the frame (command 0x10), turned to match how the panel is mounted.
+static esp_err_t epd_send_frame(const uint8_t *frame) {
+#if EPD_ROTATE_180
+    // Last byte first, with the two pixels of each byte swapped.
+    esp_err_t err = epd_cmd(0x10, NULL, 0);
+    gpio_set_level(EPD_PIN_DC, 1);
+    for (size_t left = EPD_FRAME_BYTES; err == ESP_OK && left;) {
+        size_t n = left < EPD_CHUNK_BYTES ? left : EPD_CHUNK_BYTES;
+        for (size_t i = 0; i < n; i++) {
+            uint8_t two = frame[--left];
+            s_chunk[i] = (uint8_t)(two << 4 | two >> 4);
+        }
+        spi_transaction_t t = {.length = n * 8, .tx_buffer = s_chunk};
+        err = spi_device_polling_transmit(s_spi, &t);
+    }
+    return err;
+#else
+    return epd_cmd(0x10, frame, EPD_FRAME_BYTES);
+#endif
+}
+
 static esp_err_t epd_wait_idle(void) {
     int64_t give_up = esp_timer_get_time() + EPD_BUSY_TIMEOUT_MS * 1000LL;
     while (gpio_get_level(EPD_PIN_BUSY) == 0) {
@@ -101,6 +142,11 @@ static const init_cmd_t s_init[] = {
 };
 
 static esp_err_t spectra6_init(void) {
+#if CONFIG_HOMEHUB_LED_BACKEND_PHOTOPAINTER_SPECTRA6
+    // Not fatal: the supply may be on already, and a dead panel fails its refresh.
+    esp_err_t power = photopainter_epd_power_on();
+    if (power != ESP_OK) ESP_LOGE(TAG, "can't turn on the e-paper's supply: %s", esp_err_to_name(power));
+#endif
     const gpio_config_t out = {
         .pin_bit_mask = 1ULL << EPD_PIN_DC | 1ULL << EPD_PIN_RST,
         .mode = GPIO_MODE_OUTPUT,
@@ -147,7 +193,7 @@ static esp_err_t spectra6_update(const uint8_t *frame, const uint8_t *prev, bool
     }
     static const uint8_t zero = 0x00;
     if (err == ESP_OK) err = epd_wait_idle();
-    if (err == ESP_OK) err = epd_cmd(0x10, frame, EPD_FRAME_BYTES);
+    if (err == ESP_OK) err = epd_send_frame(frame);
     if (err == ESP_OK) err = epd_wait_idle();
     if (err == ESP_OK) err = epd_cmd(0x04, NULL, 0);
     if (err == ESP_OK) err = epd_wait_idle();
@@ -176,7 +222,7 @@ static esp_err_t spectra6_update(const uint8_t *frame, const uint8_t *prev, bool
 }
 
 static const epd_panel_t s_panel = {
-    .name            = "reTerminal E1002 Spectra 6",
+    .name            = EPD_NAME,
     .depth           = "6 colours, 4 bits per pixel",
     .width           = EPD_W,
     .height          = EPD_H,

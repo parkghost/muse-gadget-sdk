@@ -735,9 +735,10 @@ static void epd_task(void *arg) {
 
 bool led_status_init(void) {
     // A press counts once the prompt's refresh is done. Set first: a panel that fails to start never shows the
-    // prompt, so no press confirms.
-    link_pairing_set_late_prompt();
+    // prompt, so no press confirms. Not on a slow panel, whose refresh (and one it may have to wait for) takes most of
+    // the 60 s a setup waits: there a press counts from when the phone asks for it, as on a board with only a light.
     s_panel = epd_panel_get();
+    if (!s_panel->slow) link_pairing_set_late_prompt();
     int pixel_bytes = EPD_COLOR ? 2 : 1;
     s_canvas_bytes = (size_t)EPD_W * EPD_H * pixel_bytes;
 #if CONFIG_SPIRAM

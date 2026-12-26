@@ -68,6 +68,8 @@
 #              Waveshare ESP32-S3-ePaper-1.54G with a 200x200 four-colour e-paper
 #   waveshare-s3-lcd-35
 #              Waveshare ESP32-S3-Touch-LCD-3.5 with a 320x480 status screen
+#   waveshare-s3-photopainter
+#              Waveshare ESP32-S3-PhotoPainter with an 800x480 six-colour e-paper
 #   waveshare-s3-zero-depg0420
 #              Waveshare ESP32-S3-Zero with a 400x300 three-colour e-paper
 #   waveshare-s3-zero-depg0420-v1
@@ -78,7 +80,7 @@
 set -euo pipefail
 umask 077   # build-<board>/sdkconfig and the build hold the SDK token: private
 
-usage() { sed -n '16,71p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '16,79p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 [ $# -ge 1 ] || usage 2
 case "$1" in -h|--help) usage ;; esac
@@ -169,7 +171,7 @@ case "$BOARD" in
     # USB-to-UART port works too; pass it explicitly.
     PORTS="/dev/cu.usbmodem* /dev/ttyACM*"
     ;;
-  waveshare-s3-epaper-154|waveshare-s3-epaper-154g|waveshare-s3-lcd-35|waveshare-s3-zero-depg0420)
+  waveshare-s3-epaper-154|waveshare-s3-epaper-154g|waveshare-s3-lcd-35|waveshare-s3-photopainter|waveshare-s3-zero-depg0420)
     TARGET=esp32s3
     DEFAULTS="$DEFAULTS;devices/sdkconfig.$BOARD"
     # The S3's own USB-Serial-JTAG.

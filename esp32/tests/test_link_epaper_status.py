@@ -424,6 +424,121 @@ int main(void) {
 }
 """
 
+PHOTOPAINTER_FAKES = {
+    "driver/i2c_master.h": "#pragma once\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n#include \"esp_err.h\"\n"
+                           "#define I2C_NUM_0 0\n#define I2C_CLK_SRC_DEFAULT 0\n#define I2C_ADDR_BIT_LEN_7 0\n"
+                           "typedef struct { int i2c_port, sda_io_num, scl_io_num, clk_source, glitch_ignore_cnt;\n"
+                           "                 struct { bool enable_internal_pullup; } flags; } i2c_master_bus_config_t;\n"
+                           "typedef struct { int dev_addr_length, device_address, scl_speed_hz; } i2c_device_config_t;\n"
+                           "typedef struct i2c_bus *i2c_master_bus_handle_t;\ntypedef struct i2c_dev *i2c_master_dev_handle_t;\n"
+                           "esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *c, i2c_master_bus_handle_t *b);\n"
+                           "esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t b);\n"
+                           "esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t b, const i2c_device_config_t *c, i2c_master_dev_handle_t *d);\n"
+                           "esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d);\n"
+                           "esp_err_t i2c_master_transmit(i2c_master_dev_handle_t d, const uint8_t *b, size_t n, int ms);\n"
+                           "esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t d, const uint8_t *w, size_t wn, uint8_t *r, size_t rn, int ms);\n",
+}
+
+# The PhotoPainter's panel and PMIC on the far side of the real drivers. The PMIC starts as other firmware may leave it:
+# the e-paper's rail (ALDO4) off and at 0.5 V, other rails on.
+PHOTOPAINTER_HARNESS = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "epd_panel.h"
+#include "driver/gpio.h"
+#include "driver/i2c_master.h"
+#include "driver/spi_master.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+static int64_t now_us, busy_until_us;
+static int dc, cmd;
+static uint8_t pmic[256], sent[800 / 2 * 480];
+static size_t nsent;
+static bool pmic_answers = true;
+static bool powered(void) { return (pmic[0x90] & 0x08) && (pmic[0x95] & 0x1F) == 28; }   /* ALDO4 on, 3.3 V */
+int64_t esp_timer_get_time(void) { return now_us; }
+void vTaskDelay(TickType_t ticks) { now_us += (int64_t)ticks * 1000; }
+esp_err_t gpio_config(const gpio_config_t *c) { (void)c; return ESP_OK; }
+esp_err_t gpio_set_level(int pin, uint32_t level) { if (pin == 8) dc = (int)level; return ESP_OK; }
+int gpio_get_level(int pin) { assert(pin == 13); return now_us < busy_until_us ? 0 : 1; }
+esp_err_t spi_bus_initialize(int host, const spi_bus_config_t *b, int dma) { (void)host; (void)b; (void)dma; return ESP_OK; }
+esp_err_t spi_bus_add_device(int host, const spi_device_interface_config_t *d, spi_device_handle_t *h) {
+    (void)host; (void)d; *h = NULL; return ESP_OK;
+}
+esp_err_t spi_device_polling_transmit(spi_device_handle_t h, spi_transaction_t *t) {
+    (void)h;
+    const uint8_t *b = t->tx_buffer;
+    size_t n = t->length / 8;
+    if (!dc) {
+        cmd = b[0];
+    } else if (cmd == 0x10) {
+        assert(nsent + n <= sizeof(sent));
+        memcpy(sent + nsent, b, n);
+        nsent += n;
+    } else if (cmd == 0x12 && powered()) {
+        busy_until_us = now_us + 19000000;   /* the refresh runs */
+    }
+    return ESP_OK;
+}
+esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *c, i2c_master_bus_handle_t *b) {
+    assert(c->sda_io_num == 47 && c->scl_io_num == 48); *b = NULL; return ESP_OK;
+}
+esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t b) { (void)b; return ESP_OK; }
+esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t b, const i2c_device_config_t *c, i2c_master_dev_handle_t *d) {
+    (void)b; assert(c->device_address == 0x34); *d = NULL; return ESP_OK;
+}
+esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d) { (void)d; return ESP_OK; }
+esp_err_t i2c_master_transmit(i2c_master_dev_handle_t d, const uint8_t *b, size_t n, int ms) {
+    (void)d; (void)ms;
+    if (!pmic_answers) return ESP_FAIL;
+    assert(n == 2);
+    pmic[b[0]] = b[1];
+    assert(!(pmic[0x90] & 0x08) || powered());   /* never on at another voltage */
+    return ESP_OK;
+}
+esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t d, const uint8_t *w, size_t wn, uint8_t *r, size_t rn, int ms) {
+    (void)d; (void)ms; (void)wn;
+    if (!pmic_answers) return ESP_FAIL;
+    assert(rn == 1);
+    r[0] = pmic[w[0]];
+    return ESP_OK;
+}
+static int ink(const uint8_t *f, int x, int y) {
+    uint8_t two = f[y * 400 + x / 2];
+    return x & 1 ? two & 15 : two >> 4;
+}
+int main(void) {
+    const epd_panel_t *p = epd_panel_get();
+    static uint8_t frame[800 / 2 * 480];
+    /* A PMIC that doesn't answer still leaves a panel to try, and its refresh says that nothing was shown. */
+    pmic_answers = false;
+    assert(p->init() == ESP_OK);
+    assert(p->update(frame, NULL, true) != ESP_OK);
+    pmic_answers = true;
+    nsent = 0;
+    uint8_t before[256];
+    memset(pmic, 0xA5, sizeof(pmic));
+    pmic[0x90] = 0x85;
+    pmic[0x95] = 0;
+    memcpy(before, pmic, sizeof(pmic));
+    assert(p->init() == ESP_OK);
+    assert(powered());
+    for (int r = 0; r < 256; r++) {   /* the other rails and the charger as they were */
+        assert((pmic[r] & (r == 0x90 ? 0xF7 : 0xFF)) == before[r] || r == 0x95);
+    }
+    for (size_t i = 0; i < sizeof(frame); i++) frame[i] = (uint8_t)(i * 31 + i / 400);
+    assert(p->update(frame, NULL, true) == ESP_OK);
+    assert(nsent == sizeof(frame));
+    for (int y = 0; y < 480; y++) {
+        for (int x = 0; x < 800; x++) assert(ink(sent, 799 - x, 479 - y) == ink(frame, x, y));
+    }
+    printf("PASS photopainter\n");
+    return 0;
+}
+"""
+
 class LinkEpaperStatusTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -491,6 +606,61 @@ class LinkEpaperStatusTest(unittest.TestCase):
         result = subprocess.run([str(binary)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("PASS spectra6", result.stdout)
+
+    def test_a_slow_panel_does_not_hold_back_the_setup_press(self):
+        # A six-colour refresh, and one already running when the phone asks, take most of the 60 s a setup waits: if a
+        # press counted only once the prompt was drawn, setups would time out. A faster panel's press still waits.
+        source = (ROOT / "main/epaper_status.c").read_text()
+        start = source.index("bool led_status_init(void) {")
+        opening = source[start:source.index("    int pixel_bytes", start)]
+        harness = self.out / "late_prompt.c"
+        harness.write_text("""#include <stdbool.h>
+#include <stdio.h>
+typedef struct { bool slow; } epd_panel_t;
+static epd_panel_t panel;
+static const epd_panel_t *s_panel;
+static const epd_panel_t *epd_panel_get(void) { return &panel; }
+static bool late;
+static void link_pairing_set_late_prompt(void) { late = true; }
+""" + opening + """    return s_panel != NULL;
+}
+int main(void) {
+    panel.slow = true;
+    if (!led_status_init() || late) return 1;
+    panel.slow = false;
+    if (!led_status_init() || !late) return 2;
+    puts("PASS late_prompt");
+    return 0;
+}
+""")
+        binary = self.out / "late_prompt"
+        compiled = subprocess.run([*shlex.split(os.environ.get("CC", "cc")), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                                   str(harness), "-o", str(binary)], capture_output=True, text=True)
+        self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+        result = subprocess.run([str(binary)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_photopainter_powers_its_panel_and_turns_the_picture(self):
+        # The PhotoPainter's panel is mounted upside down, so an unturned frame shows upside down (or, turned byte by
+        # byte, with each pair of pixels swapped). Its supply is a PMIC rail that other firmware may have left off: it
+        # has to come on at 3.3 V without changing any other rail.
+        fakes = self.out / "photopainter_fakes"
+        for name, text in {**SPECTRA6_FAKES, **PHOTOPAINTER_FAKES}.items():
+            (fakes / name).parent.mkdir(parents=True, exist_ok=True)
+            (fakes / name).write_text(text)
+        harness = self.out / "photopainter.c"
+        harness.write_text(PHOTOPAINTER_HARNESS)
+        cc = shlex.split(os.environ.get("CC", "cc"))
+        binary = self.out / "photopainter"
+        compiled = subprocess.run([*cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                                   "-DCONFIG_HOMEHUB_LED_BACKEND_PHOTOPAINTER_SPECTRA6=1", "-I", str(fakes),
+                                   "-I", str(ROOT / "main"), str(harness), str(ROOT / "main/epd_spectra6.c"),
+                                   str(ROOT / "main/photopainter_power.c"), "-o", str(binary)],
+                                  capture_output=True, text=True)
+        self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+        result = subprocess.run([str(binary)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PASS photopainter", result.stdout)
 
     def test_pixels(self):
         result = subprocess.run([str(self.out / "epaper.exe")], capture_output=True, text=True)

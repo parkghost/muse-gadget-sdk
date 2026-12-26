@@ -1,0 +1,58 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Waveshare ESP32-S3-PhotoPainter: ESP32-S3-WROOM-1-N16R8 (16 MB flash, 8 MB
+# octal PSRAM) on native USB (USB-Serial/JTAG), with a 7.3 inch 800x480
+# six-colour e-paper (E Ink Spectra 6) on SPI, powered by a PMIC on I2C. Load
+# last, after sdkconfig.defaults (see README.md in this directory).
+#
+# Sources: Waveshare's docs (docs.waveshare.com/ESP32-S3-PhotoPainter) for the
+# module, and its schematics V1 and V2.0 and code
+# (github.com/waveshareteam/ESP32-S3-PhotoPainter) for the pins, the PMIC and
+# the panel. Both board versions use the same pins. The battery, microphones,
+# speaker, SD card, RTC, SHTC3 and LEDs are not used.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_MUSE_DEVICE_MODEL_ID="muse-gadget-waveshare-s3-photopainter"
+CONFIG_MUSE_DEVICE_MODEL_NAME="Waveshare ESP32-S3-PhotoPainter"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# The e-paper shows a status screen (main/epd_spectra6.c).
+CONFIG_HOMEHUB_LED_BACKEND_PHOTOPAINTER_SPECTRA6=y
+# Advertise as MuseGadget-Disp-XXXXXX.
+CONFIG_HOMEHUB_BLE_NAME_SUFFIX="-Disp"
+# BOOT, on the back, active low: a tap confirms a setup. KEY (GPIO4) is not
+# used, and PWR belongs to the PMIC.
+CONFIG_HOMEHUB_BUTTON_GPIO=0
+
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+
+# The USB-C port is the chip's own USB; UART0 only reaches test pads.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Octal PSRAM holds the 750 KB RGB565 canvas and the 188 KB panel frame.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_MODE_QUAD=n
+CONFIG_SPIRAM_SPEED_80M=y
+# The BLE controller already takes ~70 KB of internal RAM on the S3; keep the
+# NimBLE host's allocations in PSRAM so pairing has room.
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+
+# No home-network tunnel: this board only shows what Muse sends it, so the
+# VM gets no route into the owner's LAN through it. The control session,
+# images and setup work as before.
+CONFIG_HOMEHUB_TUNNEL=n

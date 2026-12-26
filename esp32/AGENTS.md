@@ -56,6 +56,7 @@ before adding a feature to one.
 | M5Stack CoreMatrix | `esp32c61` | `devices/sdkconfig.m5stack-corematrix` | `tools/board.sh m5stack-corematrix` |
 | Waveshare ESP32-S3-1.54inch-ePaper V2 | `esp32s3` | `devices/sdkconfig.waveshare-s3-epaper-154` | `tools/board.sh waveshare-s3-epaper-154` |
 | Waveshare ESP32-S3-ePaper-1.54G | `esp32s3` | `devices/sdkconfig.waveshare-s3-epaper-154g` | `tools/board.sh waveshare-s3-epaper-154g` |
+| Waveshare ESP32-S3-PhotoPainter | `esp32s3` | `devices/sdkconfig.waveshare-s3-photopainter` | `tools/board.sh waveshare-s3-photopainter` |
 | Waveshare ESP32-S3-Zero + DEPG0420 4.2" e-paper | `esp32s3` | `devices/sdkconfig.waveshare-s3-zero-depg0420` | `tools/board.sh waveshare-s3-zero-depg0420` |
 | Seeed SenseCAP Indicator | `esp32s3` | `devices/sdkconfig.sensecap-indicator` | `tools/board.sh sensecap-indicator` |
 | Seeed reTerminal E1001 | `esp32s3` | `devices/sdkconfig.reterminal-e1001` | `tools/board.sh reterminal-e1001` |
@@ -631,7 +632,7 @@ SenseCAP Watcher `MuseGadget-SCW1-XXXXXX` and the Waveshare C6 1.8
 `MuseGadget-WC6-XXXXXX` (`c6ble` too); the Waveshare S3 1.75C takes
 the Bluetooth address tail, `MuseGadget-W175-XXXXXX`. Otherwise the
 device advertises as `MuseGadget-XXXXXX` (`MuseGadget-Disp-XXXXXX` on the
-ideaspark, CYD, SenseCAP Indicator, Waveshare S3 LCD 3.5 status-screen, Waveshare S3 ePaper 1.54 and 1.54G, Waveshare S3-Zero DEPG0420, reTerminal E1001, E1002 and E1003, and both reTerminal Sticky overlays, `MuseGadget-ha-voice-XXXXXX` on the
+ideaspark, CYD, SenseCAP Indicator, Waveshare S3 LCD 3.5 status-screen, Waveshare S3 ePaper 1.54 and 1.54G, Waveshare S3 PhotoPainter, Waveshare S3-Zero DEPG0420, reTerminal E1001, E1002 and E1003, and both reTerminal Sticky overlays, `MuseGadget-ha-voice-XXXXXX` on the
 Voice PE, `MuseGadget-respeaker-XXXXXX` on the reSpeaker Lite,
 `MuseGadget-xvf3800-XXXXXX` on the reSpeaker XVF3800,
 `MuseGadget-Oled-XXXXXX` on the ESP32-C3 OLED, which shows the status as words). Its
